@@ -1,8 +1,8 @@
 use crate::error::{Error, Result};
-use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_with::{DeserializeFromStr, SerializeDisplay};
 use std::{borrow::Cow, fmt, str::FromStr};
+use time::OffsetDateTime;
 
 const SEARCH_ARG_QUERY: &str = "q";
 const SEARCH_ARG_SORT: &str = "sort";
@@ -21,7 +21,7 @@ pub struct CrateData {
 #[cfg_attr(test, derive(PartialEq))]
 pub struct ReleaseData {
     /// Time at which the version was published.
-    pub release_time: Option<DateTime<Utc>>,
+    pub release_time: Option<OffsetDateTime>,
     /// Whether the version has been yanked.
     pub yanked: bool,
 }
@@ -35,7 +35,7 @@ pub struct ReleaseData {
 impl ReleaseData {
     pub fn dummy() -> Self {
         ReleaseData {
-            release_time: Some(Utc::now()),
+            release_time: Some(OffsetDateTime::now_utc()),
             yanked: false,
         }
     }

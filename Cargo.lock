@@ -699,7 +699,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0f70007233e586a768f2ce64eb6446d968eefd89e6bfc389a865c94e3c1866ca"
 dependencies = [
  "aws-smithy-types",
- "chrono",
+ "time",
 ]
 
 [[package]]
@@ -1819,7 +1819,6 @@ version = "0.6.0"
 dependencies = [
  "anyhow",
  "bon",
- "chrono",
  "clap",
  "docs_rs_build_limits",
  "docs_rs_build_queue",
@@ -1840,6 +1839,7 @@ dependencies = [
  "pretty_assertions",
  "sqlx",
  "tempfile",
+ "time",
  "tokio",
  "tokio-util",
  "tracing",
@@ -1886,7 +1886,6 @@ name = "docs_rs_build_queue"
 version = "0.0.0"
 dependencies = [
  "anyhow",
- "chrono",
  "docs_rs_config",
  "docs_rs_database",
  "docs_rs_env_vars",
@@ -1903,6 +1902,7 @@ dependencies = [
  "regex",
  "sqlx",
  "test-case",
+ "time",
  "tokio",
  "tracing",
 ]
@@ -2004,10 +2004,10 @@ dependencies = [
 name = "docs_rs_crates_io"
 version = "0.1.0"
 dependencies = [
- "chrono",
  "serde",
  "serde_json",
  "test-case",
+ "time",
 ]
 
 [[package]]
@@ -2016,7 +2016,6 @@ version = "0.0.0"
 dependencies = [
  "anyhow",
  "async-stream",
- "chrono",
  "docs_rs_cargo_metadata",
  "docs_rs_config",
  "docs_rs_env_vars",
@@ -2036,6 +2035,7 @@ dependencies = [
  "tempfile",
  "test-case",
  "thiserror",
+ "time",
  "tokio",
  "tracing",
  "url",
@@ -2054,7 +2054,6 @@ name = "docs_rs_fastly"
 version = "0.0.0"
 dependencies = [
  "anyhow",
- "chrono",
  "docs_rs_config",
  "docs_rs_env_vars",
  "docs_rs_headers",
@@ -2068,6 +2067,7 @@ dependencies = [
  "reqwest",
  "reqwest-middleware",
  "reqwest-retry",
+ "time",
  "tokio",
  "tracing",
  "url",
@@ -2179,7 +2179,6 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "bon",
- "chrono",
  "crates-index",
  "docs_rs_config",
  "docs_rs_crate_archive",
@@ -2205,6 +2204,7 @@ dependencies = [
  "tempfile",
  "test-case",
  "thiserror",
+ "time",
  "tokio",
  "tracing",
  "url",
@@ -2216,7 +2216,6 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "async-trait",
- "chrono",
  "docs_rs_cargo_metadata",
  "docs_rs_config",
  "docs_rs_database",
@@ -2238,6 +2237,7 @@ dependencies = [
  "serde_json",
  "sqlx",
  "test-case",
+ "time",
  "tokio",
  "tracing",
 ]
@@ -2282,7 +2282,6 @@ version = "0.6.0"
 dependencies = [
  "anyhow",
  "bon",
- "chrono",
  "clap",
  "docs_rs_build_limits",
  "docs_rs_cargo_metadata",
@@ -2299,6 +2298,7 @@ dependencies = [
  "tempfile",
  "test-case",
  "thiserror",
+ "time",
  "toml",
  "tracing",
  "tracing-subscriber",
@@ -2341,7 +2341,6 @@ dependencies = [
  "base64 0.23.1",
  "bytes",
  "bzip2",
- "chrono",
  "crc32fast",
  "criterion",
  "dashmap",
@@ -2368,6 +2367,7 @@ dependencies = [
  "tempfile",
  "test-case",
  "thiserror",
+ "time",
  "tokio",
  "tokio-util",
  "tracing",
@@ -2384,7 +2384,6 @@ dependencies = [
  "anyhow",
  "base64 0.23.1",
  "bon",
- "chrono",
  "docs_rs_cargo_metadata",
  "docs_rs_database",
  "docs_rs_registry_api",
@@ -2394,6 +2393,7 @@ dependencies = [
  "serde_json",
  "sqlx",
  "tempfile",
+ "time",
  "tracing",
 ]
 
@@ -2402,10 +2402,9 @@ name = "docs_rs_types"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "chrono",
  "crates_io_validation",
  "derive_more 2.1.1",
- "humantime",
+ "jiff 1.1.0",
  "pretty_assertions",
  "semver",
  "serde",
@@ -2415,6 +2414,7 @@ dependencies = [
  "strum",
  "test-case",
  "thiserror",
+ "time",
  "tokio",
 ]
 
@@ -2447,7 +2447,6 @@ name = "docs_rs_watcher"
 version = "0.6.0"
 dependencies = [
  "anyhow",
- "chrono",
  "clap",
  "crates-index",
  "crates-index-diff",
@@ -2475,6 +2474,7 @@ dependencies = [
  "serde_json",
  "sqlx",
  "test-case",
+ "time",
  "tokio",
  "tokio-util",
  "tracing",
@@ -2492,7 +2492,6 @@ dependencies = [
  "base64 0.23.1",
  "bon",
  "bytes",
- "chrono",
  "clap",
  "comrak",
  "constant_time_eq",
@@ -2547,6 +2546,7 @@ dependencies = [
  "tempfile",
  "test-case",
  "thiserror",
+ "time",
  "tokio",
  "tokio-util",
  "toml",
@@ -4913,12 +4913,6 @@ name = "httpdate"
 version = "1.0.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "df3b46402a9d5adb4c86a0cf463f42e19994e3ee891101b1841f30a545cb49a9"
-
-[[package]]
-name = "humantime"
-version = "2.4.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "15cdd26707701c53297e2fa6afb323d55fbc1d0810c3aec078ae3ef0424c3c15"
 
 [[package]]
 name = "hybrid-array"
@@ -7835,7 +7829,6 @@ dependencies = [
  "base64 0.22.1",
  "bytes",
  "cfg-if",
- "chrono",
  "crc",
  "crossbeam-queue",
  "either",
@@ -7856,6 +7849,7 @@ dependencies = [
  "sha2",
  "smallvec",
  "thiserror",
+ "time",
  "tokio",
  "tokio-stream",
  "tracing",
@@ -7911,7 +7905,6 @@ dependencies = [
  "bitflags 2.13.2",
  "byteorder",
  "bytes",
- "chrono",
  "crc",
  "digest 0.11.3",
  "dotenvy",
@@ -7926,6 +7919,7 @@ dependencies = [
  "sha2",
  "sqlx-core",
  "thiserror",
+ "time",
  "tracing",
 ]
 
@@ -7939,7 +7933,6 @@ dependencies = [
  "base64 0.22.1",
  "bitflags 2.13.2",
  "byteorder",
- "chrono",
  "crc",
  "dotenvy",
  "etcetera",
@@ -7961,6 +7954,7 @@ dependencies = [
  "sqlx-core",
  "stringprep",
  "thiserror",
+ "time",
  "tracing",
  "whoami",
 ]
@@ -7972,7 +7966,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "88b6b78a34ddcb1db4046d462db8f79cee811019d7297b99fca8fac5de26672e"
 dependencies = [
  "atoi",
- "chrono",
  "flume",
  "form_urlencoded",
  "futures-channel",
@@ -7986,6 +7979,7 @@ dependencies = [
  "serde",
  "sqlx-core",
  "thiserror",
+ "time",
  "tracing",
  "url",
 ]

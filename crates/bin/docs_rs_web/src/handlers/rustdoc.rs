@@ -1042,7 +1042,6 @@ mod test {
     use super::*;
     use crate::{Config, cache::CachePolicy, testing::*};
     use anyhow::{Context, Result};
-    use chrono::{NaiveDate, Utc};
     use docs_rs_cargo_metadata::Dependency;
     use docs_rs_registry_api::{CrateOwner, OwnerKind};
     use docs_rs_rustdoc_json::{
@@ -1060,6 +1059,7 @@ mod test {
     use reqwest::StatusCode;
     use std::{collections::BTreeMap, str::FromStr as _};
     use test_case::test_case;
+    use time::macros::datetime;
     use tracing::info;
 
     #[test_case("/rust-logo.ico")]
@@ -2627,28 +2627,14 @@ mod test {
                 .await
                 .name("hexponent")
                 .version("0.3.0")
-                .release_time(
-                    NaiveDate::from_ymd_opt(2021, 1, 12)
-                        .unwrap()
-                        .and_hms_milli_opt(0, 0, 0, 0)
-                        .unwrap()
-                        .and_local_timezone(Utc)
-                        .unwrap(),
-                )
+                .release_time(datetime!(2021-01-12 00:00:00 UTC))
                 .create()
                 .await?;
             env.fake_release()
                 .await
                 .name("hexponent")
                 .version("0.2.0")
-                .release_time(
-                    NaiveDate::from_ymd_opt(2020, 12, 1)
-                        .unwrap()
-                        .and_hms_milli_opt(0, 0, 0, 0)
-                        .unwrap()
-                        .and_local_timezone(Utc)
-                        .unwrap(),
-                )
+                .release_time(datetime!(2020-12-01 00:00:00 UTC))
                 .create()
                 .await?;
             let web = env.web_app().await;

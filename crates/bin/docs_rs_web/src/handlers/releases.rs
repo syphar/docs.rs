@@ -20,7 +20,6 @@ use axum::{
     response::{IntoResponse, Response as AxumResponse},
 };
 use base64::{Engine, engine::general_purpose::STANDARD as b64};
-use chrono::{DateTime, Utc};
 use docs_rs_build_queue::{AsyncBuildQueue, PRIORITY_CONTINUOUS, QueuedCrate};
 use docs_rs_database::service_config::{ConfigName, DocumentationStatistics, get_config};
 use docs_rs_registry_api::{self as registry_api, RegistryApi};
@@ -36,6 +35,7 @@ use std::{
     sync::Arc,
 };
 use strum::IntoEnumIterator;
+use time::{OffsetDateTime, macros::format_description};
 use tracing::{error, trace, warn};
 use url::Url;
 
@@ -53,7 +53,7 @@ pub struct Release {
     pub(crate) description: Option<String>,
     pub(crate) target_name: Option<String>,
     pub(crate) rustdoc_status: bool,
-    pub(crate) build_time: Option<DateTime<Utc>>,
+    pub(crate) build_time: Option<OffsetDateTime>,
     pub(crate) stars: i32,
     pub(crate) has_unyanked_releases: Option<bool>,
 }
@@ -791,7 +791,11 @@ pub(crate) async fn activity_handler(mut conn: DbConnection) -> AxumResult<impl 
         description: "Monthly release activity",
         dates: rows
             .iter()
-            .map(|row| row.date.format("%d %b").to_string())
+            .map(|row| {
+                row.date
+                    .format(format_description!("[day] [month repr:short]"))
+                    .expect("formatting only date components can't fail")
+            })
             .collect(),
         counts: rows.iter().map(|rows| rows.counts).collect(),
         failures: rows.iter().map(|rows| rows.failures).collect(),
@@ -915,7 +919,6 @@ mod tests {
         async_wrapper,
     };
     use anyhow::Error;
-    use chrono::{Duration, TimeZone};
     use docs_rs_database::releases::{
         finish_build, initialize_build, initialize_crate, initialize_release,
     };
@@ -931,6 +934,8 @@ mod tests {
     use std::collections::HashSet;
     use std::str::FromStr;
     use test_case::test_case;
+    use time::Duration;
+    use time::macros::datetime;
 
     #[test_case(0)]
     #[test_case(1)]
@@ -1564,7 +1569,7 @@ mod tests {
                 .name("crate_that_succeeded_with_github")
                 .version("0.1.0")
                 .github_stats("some/repo", 66, 22, 11)
-                .release_time(Utc.with_ymd_and_hms(2020, 4, 16, 4, 33, 50).unwrap())
+                .release_time(datetime!(2020-04-16 04:33:50 UTC))
                 .create()
                 .await?;
 
@@ -1573,14 +1578,14 @@ mod tests {
                 .name("crate_that_succeeded_with_github")
                 .version("0.2.0")
                 .github_stats("some/repo", 66, 22, 11)
-                .release_time(Utc.with_ymd_and_hms(2020, 4, 20, 4, 33, 50).unwrap())
+                .release_time(datetime!(2020-04-20 04:33:50 UTC))
                 .create()
                 .await?;
 
             env.fake_release()
                 .await
                 .name("crate_that_succeeded_without_github")
-                .release_time(Utc.with_ymd_and_hms(2020, 5, 16, 4, 33, 50).unwrap())
+                .release_time(datetime!(2020-05-16 04:33:50 UTC))
                 .version("0.2.0")
                 .create()
                 .await?;
@@ -1590,7 +1595,7 @@ mod tests {
                 .name("crate_that_failed_with_github")
                 .version("0.1.0")
                 .github_stats("some/repo", 33, 22, 11)
-                .release_time(Utc.with_ymd_and_hms(2020, 6, 16, 4, 33, 50).unwrap())
+                .release_time(datetime!(2020-06-16 04:33:50 UTC))
                 .build_result_failed()
                 .create()
                 .await?;
@@ -1617,7 +1622,7 @@ mod tests {
                 .name("crate_that_succeeded_with_github")
                 .version("0.1.0")
                 .github_stats("some/repo", 66, 22, 11)
-                .release_time(Utc.with_ymd_and_hms(2020, 4, 16, 4, 33, 50).unwrap())
+                .release_time(datetime!(2020-04-16 04:33:50 UTC))
                 .create()
                 .await?;
 
@@ -1626,14 +1631,14 @@ mod tests {
                 .name("crate_that_succeeded_with_github")
                 .version("0.2.0")
                 .github_stats("some/repo", 66, 22, 11)
-                .release_time(Utc.with_ymd_and_hms(2020, 4, 20, 4, 33, 50).unwrap())
+                .release_time(datetime!(2020-04-20 04:33:50 UTC))
                 .create()
                 .await?;
 
             env.fake_release()
                 .await
                 .name("crate_that_succeeded_without_github")
-                .release_time(Utc.with_ymd_and_hms(2020, 5, 16, 4, 33, 50).unwrap())
+                .release_time(datetime!(2020-05-16 04:33:50 UTC))
                 .version("0.2.0")
                 .create()
                 .await?;
@@ -1643,7 +1648,7 @@ mod tests {
                 .name("crate_that_failed_with_github")
                 .version("0.1.0")
                 .github_stats("some/repo", 33, 22, 11)
-                .release_time(Utc.with_ymd_and_hms(2020, 6, 16, 4, 33, 50).unwrap())
+                .release_time(datetime!(2020-06-16 04:33:50 UTC))
                 .build_result_failed()
                 .create()
                 .await?;
@@ -1666,7 +1671,7 @@ mod tests {
                 .name("crate_that_succeeded_with_github")
                 .version("0.1.0")
                 .github_stats("some/repo", 33, 22, 11)
-                .release_time(Utc.with_ymd_and_hms(2020, 4, 16, 4, 33, 50).unwrap())
+                .release_time(datetime!(2020-04-16 04:33:50 UTC))
                 .create()
                 .await?;
             // make sure that crates get at most one release shown, so they don't crowd the page
@@ -1674,7 +1679,7 @@ mod tests {
                 .await
                 .name("crate_that_succeeded_with_github")
                 .github_stats("some/repo", 33, 22, 11)
-                .release_time(Utc.with_ymd_and_hms(2020, 5, 16, 4, 33, 50).unwrap())
+                .release_time(datetime!(2020-05-16 04:33:50 UTC))
                 .version("0.2.0")
                 .create()
                 .await?;
@@ -1682,7 +1687,7 @@ mod tests {
                 .await
                 .name("crate_that_failed")
                 .version("0.1.0")
-                .release_time(Utc.with_ymd_and_hms(2020, 6, 16, 4, 33, 50).unwrap())
+                .release_time(datetime!(2020-06-16 04:33:50 UTC))
                 .build_result_failed()
                 .create()
                 .await?;
@@ -1705,7 +1710,7 @@ mod tests {
                 .name("crate_that_succeeded_with_github")
                 .version("0.1.0")
                 .github_stats("some/repo", 33, 22, 11)
-                .release_time(Utc.with_ymd_and_hms(2020, 4, 16, 4, 33, 50).unwrap())
+                .release_time(datetime!(2020-04-16 04:33:50 UTC))
                 .create()
                 .await?;
             env.fake_release()
@@ -1713,7 +1718,7 @@ mod tests {
                 .name("crate_that_succeeded_with_github")
                 .version("0.2.0-rc")
                 .github_stats("some/repo", 33, 22, 11)
-                .release_time(Utc.with_ymd_and_hms(2020, 4, 16, 8, 33, 50).unwrap())
+                .release_time(datetime!(2020-04-16 08:33:50 UTC))
                 .build_result_failed()
                 .create()
                 .await?;
@@ -1721,7 +1726,7 @@ mod tests {
                 .await
                 .name("crate_that_succeeded_with_github")
                 .github_stats("some/repo", 33, 22, 11)
-                .release_time(Utc.with_ymd_and_hms(2020, 5, 16, 4, 33, 50).unwrap())
+                .release_time(datetime!(2020-05-16 04:33:50 UTC))
                 .version("0.2.0")
                 .create()
                 .await?;
@@ -1729,7 +1734,7 @@ mod tests {
                 .await
                 .name("crate_that_failed")
                 .version("0.1.0")
-                .release_time(Utc.with_ymd_and_hms(2020, 6, 16, 4, 33, 50).unwrap())
+                .release_time(datetime!(2020-06-16 04:33:50 UTC))
                 .build_result_failed()
                 .create()
                 .await?;
@@ -1791,14 +1796,14 @@ mod tests {
             env.fake_release()
                 .await
                 .name("some_random_crate_yesterday")
-                .release_time(Utc::now() - Duration::try_days(1).unwrap())
+                .release_time(OffsetDateTime::now_utc() - Duration::days(1))
                 .create()
                 .await?;
             env.fake_release()
                 .await
                 .name("some_random_crate_that_failed_yesterday")
                 .build_result_failed()
-                .release_time(Utc::now() - Duration::try_days(1).unwrap())
+                .release_time(OffsetDateTime::now_utc() - Duration::days(1))
                 .create()
                 .await?;
 
@@ -2110,10 +2115,7 @@ mod tests {
         set_config(
             &mut conn,
             ConfigName::DocumentationStatistics,
-            DocumentationStatistics::new_at(
-                1_234_567_890,
-                Utc.with_ymd_and_hms(2020, 1, 2, 3, 4, 5).unwrap(),
-            ),
+            DocumentationStatistics::new_at(1_234_567_890, datetime!(2020-01-02 03:04:05 UTC)),
         )
         .await?;
         drop(conn);

@@ -1,10 +1,10 @@
 use crate::{Config, Index, db::delete, index_watcher::set_yanked};
 use anyhow::{Context as _, Result};
-use chrono::{DateTime, Utc};
 use docs_rs_build_queue::PRIORITY_CONSISTENCY_CHECK;
 use docs_rs_context::Context;
 use docs_rs_types::{KrateName, Version};
 use itertools::Itertools;
+use time::OffsetDateTime;
 use tracing::{info, warn};
 
 mod data;
@@ -210,7 +210,7 @@ async fn set_release_time(
     conn: &mut sqlx::PgConnection,
     name: &KrateName,
     version: &Version,
-    release_time: DateTime<Utc>,
+    release_time: OffsetDateTime,
 ) -> Result<()> {
     sqlx::query!(
         r#"UPDATE releases
@@ -233,12 +233,12 @@ mod tests {
     use super::diff::Difference;
     use super::*;
     use crate::testing::{TestEnvironment, registry_history};
-    use chrono::DateTime;
     use docs_rs_types::{
         Version,
         testing::{KRATE, V1, V2},
     };
     use sqlx::Row as _;
+    use time::macros::datetime;
 
     async fn count(env: &TestEnvironment, sql: &'static str) -> Result<i64> {
         let mut conn = env.async_conn().await?;
@@ -469,8 +469,8 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn test_wrong_release_time() -> Result<()> {
         let env = TestEnvironment::new().await?;
-        let original = "2024-01-01T00:00:00Z".parse::<DateTime<Utc>>()?;
-        let expected = "2024-01-02T00:00:00Z".parse::<DateTime<Utc>>()?;
+        let original = datetime!(2024-01-01 00:00:00 UTC);
+        let expected = datetime!(2024-01-02 00:00:00 UTC);
         env.fake_release()
             .await
             .name("krate")
@@ -483,13 +483,13 @@ mod tests {
 
         handle_diff(env.config(), &env, diff.iter(), true).await?;
         assert_eq!(
-            single_row::<DateTime<Utc>>(&env, "SELECT release_time FROM releases").await?,
+            single_row::<OffsetDateTime>(&env, "SELECT release_time FROM releases").await?,
             vec![original]
         );
 
         handle_diff(env.config(), &env, diff.iter(), false).await?;
         assert_eq!(
-            single_row::<DateTime<Utc>>(&env, "SELECT release_time FROM releases").await?,
+            single_row::<OffsetDateTime>(&env, "SELECT release_time FROM releases").await?,
             vec![expected]
         );
 

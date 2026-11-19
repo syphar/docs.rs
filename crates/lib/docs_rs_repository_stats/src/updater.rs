@@ -4,7 +4,6 @@ use crate::{
 };
 use anyhow::Result;
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
 use docs_rs_cargo_metadata::MetadataPackage;
 use docs_rs_config::AppConfig as _;
 use docs_rs_database::Pool;
@@ -14,6 +13,7 @@ use sqlx::Connection as _;
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::sync::LazyLock;
+use time::OffsetDateTime;
 use tracing::{debug, info, trace, warn};
 
 #[async_trait]
@@ -41,7 +41,7 @@ pub struct Repository {
     pub id: String,
     pub name_with_owner: String,
     pub description: Option<String>,
-    pub last_activity_at: Option<DateTime<Utc>>,
+    pub last_activity_at: Option<OffsetDateTime>,
     pub stars: i64,
     pub forks: i64,
     pub issues: i64,

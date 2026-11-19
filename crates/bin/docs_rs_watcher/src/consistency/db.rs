@@ -116,19 +116,19 @@ mod tests {
     use crate::testing::TestEnvironment;
 
     use super::*;
-    use chrono::{DateTime, Utc};
     use docs_rs_types::{
         KrateName,
         testing::{KRATE, V1, V2, V3},
     };
     use pretty_assertions::assert_eq;
+    use time::macros::datetime;
 
     const QUEUED: KrateName = KrateName::from_static("queued");
 
     #[tokio::test(flavor = "multi_thread")]
     async fn test_load() -> Result<()> {
         let env = TestEnvironment::new().await?;
-        let release_time = "2024-01-01T00:00:00Z".parse::<DateTime<Utc>>()?;
+        let release_time = datetime!(2024-01-01 00:00:00 UTC);
 
         env.build_queue()?.add_crate(&QUEUED, &V1, 0).await?;
         env.fake_release()
@@ -225,7 +225,7 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn test_load_single() -> Result<()> {
         let env = TestEnvironment::new().await?;
-        let release_time = "2024-01-01T00:00:00Z".parse::<DateTime<Utc>>()?;
+        let release_time = datetime!(2024-01-01 00:00:00 UTC);
 
         env.fake_release()
             .await

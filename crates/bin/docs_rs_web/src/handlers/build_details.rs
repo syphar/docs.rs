@@ -11,12 +11,12 @@ use crate::{
 use anyhow::Context as _;
 use askama::Template;
 use axum::{extract::State, response::IntoResponse};
-use chrono::{DateTime, Utc};
 use docs_rs_storage::AsyncStorage;
 use docs_rs_types::{BuildId, BuildStatus, RustcVersion};
 use futures_util::TryStreamExt;
 use serde::Deserialize;
 use std::sync::Arc;
+use time::OffsetDateTime;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct BuildDetails {
@@ -24,7 +24,7 @@ pub(crate) struct BuildDetails {
     rustc_version: Option<RustcVersion>,
     docsrs_version: Option<String>,
     build_status: BuildStatus,
-    build_time: Option<DateTime<Utc>>,
+    build_time: Option<OffsetDateTime>,
     output: String,
     errors: Option<String>,
     error_kind: Option<String>,

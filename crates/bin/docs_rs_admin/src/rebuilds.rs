@@ -1,8 +1,8 @@
 use anyhow::Result;
-use chrono::NaiveDate;
 use docs_rs_build_queue::{AsyncBuildQueue, PRIORITY_BROKEN_RUSTDOC};
 use docs_rs_types::{KrateName, Version};
 use futures_util::StreamExt;
+use time::Date;
 use tracing::{info, instrument};
 
 /// Queue rebuilds for failed crates due to a faulty version of rustdoc
@@ -15,11 +15,11 @@ use tracing::{info, instrument};
 pub(crate) async fn queue_rebuilds_faulty_rustdoc(
     conn: &mut sqlx::PgConnection,
     queue: &AsyncBuildQueue,
-    start_nightly_date: &NaiveDate,
-    end_nightly_date: &Option<NaiveDate>,
+    start_nightly_date: &Date,
+    end_nightly_date: &Option<Date>,
 ) -> Result<i32> {
     let end_nightly_date =
-        end_nightly_date.unwrap_or_else(|| start_nightly_date.succ_opt().unwrap());
+        end_nightly_date.unwrap_or_else(|| start_nightly_date.next_day().unwrap());
     let mut results = sqlx::query!(
         r#"
         SELECT
@@ -72,6 +72,7 @@ mod tests {
         testing::{BAR, FOO, V1, V2},
     };
     use pretty_assertions::assert_eq;
+    use time::macros::date;
 
     /// Verifies whether a rebuild is queued for all releases with the latest build performed with a specific nightly version of rustdoc
     #[tokio::test(flavor = "multi_thread")]
@@ -107,13 +108,8 @@ mod tests {
         assert!(build_queue.queued_crates().await?.is_empty());
 
         let mut conn = env.async_conn().await?;
-        queue_rebuilds_faulty_rustdoc(
-            &mut conn,
-            build_queue,
-            &NaiveDate::from_ymd_opt(2020, 10, 2).unwrap(),
-            &None,
-        )
-        .await?;
+        queue_rebuilds_faulty_rustdoc(&mut conn, build_queue, &date!(2020 - 10 - 02), &None)
+            .await?;
 
         let queue = build_queue.queued_crates().await?;
         assert_eq!(queue.len(), 3);
@@ -162,13 +158,8 @@ mod tests {
         assert!(build_queue.queued_crates().await?.is_empty());
 
         let mut conn = env.async_conn().await?;
-        queue_rebuilds_faulty_rustdoc(
-            &mut conn,
-            build_queue,
-            &NaiveDate::from_ymd_opt(2020, 10, 3).unwrap(),
-            &None,
-        )
-        .await?;
+        queue_rebuilds_faulty_rustdoc(&mut conn, build_queue, &date!(2020 - 10 - 03), &None)
+            .await?;
 
         let queue = build_queue.queued_crates().await?;
         assert_eq!(queue.len(), 0);
@@ -213,8 +204,8 @@ mod tests {
         queue_rebuilds_faulty_rustdoc(
             &mut conn,
             build_queue,
-            &NaiveDate::from_ymd_opt(2020, 10, 2).unwrap(),
-            &NaiveDate::from_ymd_opt(2020, 10, 5),
+            &date!(2020 - 10 - 02),
+            &Some(date!(2020 - 10 - 05)),
         )
         .await?;
 

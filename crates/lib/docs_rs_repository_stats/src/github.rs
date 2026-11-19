@@ -6,7 +6,6 @@ use crate::{
 };
 use anyhow::{Result, anyhow, bail};
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
 use docs_rs_utils::APP_USER_AGENT;
 use reqwest::{
     StatusCode,
@@ -15,6 +14,7 @@ use reqwest::{
 use reqwest_middleware::{ClientBuilder, ClientWithMiddleware};
 use reqwest_retry::{RetryTransientMiddleware, policies::ExponentialBackoff};
 use serde::{Deserialize, Serialize};
+use time::OffsetDateTime;
 use tracing::{trace, warn};
 
 const GRAPHQL_UPDATE: &str = "query($ids: [ID!]!) {
@@ -281,7 +281,8 @@ struct GraphRepositoryNode {
 struct GraphRepository {
     id: String,
     name_with_owner: String,
-    pushed_at: Option<DateTime<Utc>>,
+    #[serde(default, with = "time::serde::rfc3339::option")]
+    pushed_at: Option<OffsetDateTime>,
     description: Option<String>,
     stargazer_count: i64,
     fork_count: i64,

@@ -9,8 +9,8 @@ repository.workspace = true
 edition.workspace = true
 
 [dependencies]
-chrono = { workspace = true }
 serde = { workspace = true }
+time = { workspace = true }
 
 [dev-dependencies]
 serde_json = { workspace = true }

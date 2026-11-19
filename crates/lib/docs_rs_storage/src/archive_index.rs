@@ -1106,7 +1106,6 @@ mod tests {
         blob::{StreamingBlob, bytes_stream},
         storage::non_blocking::ZIP_BUFFER_SIZE,
     };
-    use chrono::Utc;
     use docs_rs_config::AppConfig as _;
     use docs_rs_opentelemetry::testing::TestMetrics;
     use std::{
@@ -1115,6 +1114,7 @@ mod tests {
         pin::Pin,
         sync::{Arc, LazyLock},
     };
+    use time::OffsetDateTime;
     use zip::write::SimpleFileOptions;
 
     static TEST_THREADPOOL: LazyLock<SqliteThreadPool> =
@@ -1383,7 +1383,7 @@ mod tests {
                 Ok(StreamingBlob {
                     path: remote_index_path.to_string(),
                     mime: mime::APPLICATION_OCTET_STREAM,
-                    date_updated: Utc::now(),
+                    date_updated: OffsetDateTime::now_utc(),
                     etag: None,
                     compression: None,
                     content_length: Some(content.len()),
@@ -1438,7 +1438,7 @@ mod tests {
                 Ok(StreamingBlob {
                     path: remote_index_path.to_string(),
                     mime: mime::APPLICATION_OCTET_STREAM,
-                    date_updated: Utc::now(),
+                    date_updated: OffsetDateTime::now_utc(),
                     etag: None,
                     compression: None,
                     content_length: Some(content.len()),

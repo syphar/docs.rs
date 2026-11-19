@@ -1,6 +1,5 @@
 use crate::Version;
 use anyhow::{Context as _, Error, Result, anyhow};
-use chrono::prelude::*;
 use serde_with::{DeserializeFromStr, SerializeDisplay};
 use sqlx::{
     Decode, Encode, Postgres,
@@ -10,6 +9,7 @@ use sqlx::{
     prelude::*,
 };
 use std::{fmt, str::FromStr};
+use time::{Date, macros::format_description};
 
 /// A parsed one-line `rustc --version` string, e.g.
 /// `rustc 1.10.0-nightly (57ef01513 2016-05-23)`.
@@ -21,15 +21,15 @@ pub struct RustcVersion {
     raw: String,
     release: Version,
     commit: String,
-    date: NaiveDate,
+    date: Date,
 }
 
 impl RustcVersion {
     /// Build a version from its parts, rendered like real `rustc --version` output.
-    pub fn new(release: Version, commit: impl Into<String>, date: NaiveDate) -> Self {
+    pub fn new(release: Version, commit: impl Into<String>, date: Date) -> Self {
         let commit = commit.into();
         Self {
-            raw: format!("rustc {release} ({commit} {})", date.format("%Y-%m-%d")),
+            raw: format!("rustc {release} ({commit} {date})"),
             release,
             commit,
             date,
@@ -44,7 +44,7 @@ impl RustcVersion {
         &self.commit
     }
 
-    pub fn date(&self) -> NaiveDate {
+    pub fn date(&self) -> Date {
         self.date
     }
 
@@ -56,8 +56,10 @@ impl RustcVersion {
     /// e.g. `20160523-1.10.0-nightly-57ef01513`.
     pub fn resource_suffix(&self) -> String {
         format!(
-            "{}-{}-{}",
-            self.date.format("%Y%m%d"),
+            "{:04}{:02}{:02}-{}-{}",
+            self.date.year(),
+            u8::from(self.date.month()),
+            self.date.day(),
             self.release,
             self.commit
         )
@@ -92,7 +94,7 @@ impl FromStr for RustcVersion {
         let mut details = details.split_whitespace();
         let commit = details.next().ok_or_else(|| missing("commit"))?;
         let date = details.next().ok_or_else(|| missing("date"))?;
-        let date = NaiveDate::parse_from_str(date, "%Y-%m-%d")
+        let date = Date::parse(date, format_description!("[year]-[month]-[day]"))
             .with_context(|| format!("invalid date in rustc version `{version}`"))?;
 
         Ok(Self {
@@ -171,11 +173,14 @@ mod tests {
         30
     )]
     #[test_case("docsrs 0.2.0 (ba9ae23 2016-05-26)", "0.2.0", "ba9ae23", 2016, 5, 26)]
-    fn parses(input: &str, release: &str, commit: &str, y: i32, m: u32, d: u32) {
+    fn parses(input: &str, release: &str, commit: &str, y: i32, m: u8, d: u8) {
         let version: RustcVersion = input.parse().unwrap();
         assert_eq!(version.release(), &Version::parse(release).unwrap());
         assert_eq!(version.commit(), commit);
-        assert_eq!(version.date(), NaiveDate::from_ymd_opt(y, m, d).unwrap());
+        assert_eq!(
+            version.date(),
+            Date::from_calendar_date(y, m.try_into().unwrap(), d).unwrap()
+        );
         assert_eq!(version.as_str(), input);
         assert_eq!(version.to_string(), input);
     }
@@ -196,7 +201,7 @@ mod tests {
         let version = RustcVersion::new(
             Version::parse("1.9999.0-nightly").unwrap(),
             "0123456789abcdef",
-            NaiveDate::from_ymd_opt(2999, 12, 29).unwrap(),
+            time::macros::date!(2999 - 12 - 29),
         );
         assert_eq!(
             version.as_str(),

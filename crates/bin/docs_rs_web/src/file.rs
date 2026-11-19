@@ -137,12 +137,12 @@ mod tests {
     use super::*;
     use crate::{cache::STATIC_ASSET_CACHE_POLICY, testing::TestEnvironment};
     use axum_extra::headers::{ETag, HeaderMapExt as _};
-    use chrono::Utc;
     use docs_rs_headers::compute_etag;
     use docs_rs_storage::StorageKind;
     use docs_rs_types::CompressionAlgorithm;
     use http::header::{CACHE_CONTROL, CONTENT_LENGTH, ETAG, LAST_MODIFIED};
     use std::rc::Rc;
+    use time::{OffsetDateTime, macros::format_description};
 
     const CONTENT: &[u8] = b"Hello, world!";
 
@@ -154,7 +154,7 @@ mod tests {
         Blob {
             path: "some_path.db".into(),
             mime: mime::APPLICATION_OCTET_STREAM,
-            date_updated: Utc::now(),
+            date_updated: OffsetDateTime::now_utc(),
             compression: alg,
             etag: Some(compute_etag(&content)),
             content: content.into(),
@@ -251,7 +251,7 @@ mod tests {
         let env = TestEnvironment::new().await?;
         let storage = env.storage()?;
 
-        let now = Utc::now();
+        let now = OffsetDateTime::now_utc();
 
         storage
             .store_one("something.html", b"something".as_slice())
@@ -271,7 +271,10 @@ mod tests {
         assert!(matches!(cache, CachePolicy::ForeverInCdnAndBrowser));
         assert_eq!(
             resp.headers().get(LAST_MODIFIED).unwrap(),
-            &now.format("%a, %d %b %Y %T GMT").to_string(),
+            &now.format(format_description!(
+                "[weekday repr:short], [day] [month repr:short] [year] [hour]:[minute]:[second] GMT"
+            ))
+            .unwrap(),
         );
 
         Ok(())

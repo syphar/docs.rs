@@ -1,5 +1,5 @@
-use chrono::{DateTime, Utc};
 use std::fmt;
+use time::OffsetDateTime;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ChangeKind {
@@ -130,7 +130,8 @@ pub struct Event<T> {
     /// Unique event identifier for deduplication and tracing.
     pub id: String,
     /// Timestamp when the event occurred.
-    pub occurred_at: DateTime<Utc>,
+    #[serde(with = "time::serde::rfc3339")]
+    pub occurred_at: OffsetDateTime,
     /// The typed payload.
     #[serde(flatten)]
     pub change: T,
@@ -154,6 +155,7 @@ mod tests {
     use super::*;
     use serde_json::json;
     use test_case::test_case;
+    use time::macros::datetime;
 
     fn crate_version() -> CrateVersion {
         CrateVersion {
@@ -165,9 +167,7 @@ mod tests {
     fn event(change: IndexChangeV1) -> IndexChangeEventV1 {
         IndexChangeEventV1 {
             id: "evt_123".into(),
-            occurred_at: DateTime::parse_from_rfc3339("2026-05-22T12:34:56Z")
-                .unwrap()
-                .with_timezone(&Utc),
+            occurred_at: datetime!(2026-05-22 12:34:56 UTC),
             change,
         }
     }
@@ -293,11 +293,6 @@ mod tests {
         }))
         .unwrap();
 
-        assert_eq!(
-            event.occurred_at,
-            DateTime::parse_from_rfc3339("2026-05-22T12:34:56Z")
-                .unwrap()
-                .with_timezone(&Utc)
-        );
+        assert_eq!(event.occurred_at, datetime!(2026-05-22 12:34:56 UTC));
     }
 }

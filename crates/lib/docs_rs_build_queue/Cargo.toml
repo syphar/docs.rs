@@ -14,7 +14,6 @@ testing = [
 
 [dependencies]
 anyhow = { workspace = true }
-chrono = { workspace = true }
 docs_rs_config = { path = "../docs_rs_config" }
 docs_rs_database = { path = "../docs_rs_database" }
 docs_rs_env_vars = { path = "../docs_rs_env_vars" }
@@ -27,6 +26,7 @@ futures-util = { workspace = true }
 opentelemetry = { workspace = true }
 regex = { workspace = true }
 sqlx = { workspace = true }
+time = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
 

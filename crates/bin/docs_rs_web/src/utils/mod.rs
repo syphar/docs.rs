@@ -10,9 +10,12 @@ use crate::{
     page::templates::{RenderBrands, RenderRegular, RenderSolid},
 };
 use askama::filters::Safe;
-use chrono::{DateTime, NaiveDate, Utc};
 use docs_rs_mimes as mimes;
 use docs_rs_storage::FolderEntry;
+use time::{
+    Date, OffsetDateTime,
+    macros::{date, format_description},
+};
 
 pub fn folder_entry_icon(entry: &FolderEntry) -> Safe<String> {
     if entry.is_dir() {
@@ -39,9 +42,9 @@ pub fn folder_entry_icon(entry: &FolderEntry) -> Safe<String> {
 
 /// Picks the correct "rustdoc.css" static file depending on which rustdoc version was used to
 /// generate this version of this crate, based on the rustc nightly date of the build.
-pub(crate) fn get_correct_docsrs_style_file(date: NaiveDate) -> &'static str {
-    const RUSTC_PR_144476_MERGED: NaiveDate = NaiveDate::from_ymd_opt(2025, 8, 20).unwrap();
-    const RUSTC_PR_91356_MERGED: NaiveDate = NaiveDate::from_ymd_opt(2021, 12, 5).unwrap();
+pub(crate) fn get_correct_docsrs_style_file(date: Date) -> &'static str {
+    const RUSTC_PR_144476_MERGED: Date = date!(2025 - 08 - 20);
+    const RUSTC_PR_91356_MERGED: Date = date!(2021 - 12 - 05);
 
     if RUSTC_PR_144476_MERGED < date {
         "rustdoc-2025-08-20.css"
@@ -55,19 +58,21 @@ pub(crate) fn get_correct_docsrs_style_file(date: NaiveDate) -> &'static str {
 }
 
 /// Converts Timespec to nice readable relative time string
-pub(crate) fn duration_to_str(init: DateTime<Utc>) -> String {
-    let now = Utc::now();
-    let delta = now.signed_duration_since(init);
+pub(crate) fn duration_to_str(init: OffsetDateTime) -> String {
+    let now = OffsetDateTime::now_utc();
+    let delta = now - init;
 
     let delta = (
-        delta.num_days(),
-        delta.num_hours(),
-        delta.num_minutes(),
-        delta.num_seconds(),
+        delta.whole_days(),
+        delta.whole_hours(),
+        delta.whole_minutes(),
+        delta.whole_seconds(),
     );
 
     match delta {
-        (days, ..) if days > 5 => format!("{}", init.format("%b %d, %Y")),
+        (days, ..) if days > 5 => init
+            .format(format_description!("[month repr:short] [day], [year]"))
+            .unwrap_or_default(),
         (days @ 2..=5, ..) => format!("{days} days ago"),
         (1, ..) => "one day ago".to_string(),
 
@@ -94,8 +99,10 @@ mod tests {
     #[test_case(2025, 8, 20, "rustdoc-2021-12-05.css")]
     #[test_case(2025, 8, 21, "rustdoc-2025-08-20.css")]
     #[test_case(2999, 12, 29, "rustdoc-2025-08-20.css"; "synthetic CI toolchain")]
-    fn test_get_correct_docsrs_style_file(y: i32, m: u32, d: u32, expected: &'static str) {
-        let css_file = get_correct_docsrs_style_file(NaiveDate::from_ymd_opt(y, m, d).unwrap());
+    fn test_get_correct_docsrs_style_file(y: i32, m: u8, d: u8, expected: &'static str) {
+        let css_file = get_correct_docsrs_style_file(
+            Date::from_calendar_date(y, m.try_into().unwrap(), d).unwrap(),
+        );
         assert_eq!(css_file, expected);
 
         // the file is actually served, at the URL `rustdoc/head.html` links to.

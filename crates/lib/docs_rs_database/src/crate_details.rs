@@ -1,9 +1,9 @@
 use crate::Krate;
 use anyhow::Result;
-use chrono::{DateTime, Utc};
 use docs_rs_types::{BuildStatus, CrateId, KrateName, ReleaseId, Version};
 use serde::Deserialize as _;
 use serde_json::Value;
+use time::OffsetDateTime;
 
 #[derive(Debug, Clone, Eq, PartialEq)]
 pub struct Release {
@@ -29,7 +29,7 @@ pub struct Release {
     pub target_name: Option<String>,
     pub default_target: Option<String>,
     pub doc_targets: Option<Value>,
-    pub release_time: Option<DateTime<Utc>>,
+    pub release_time: Option<OffsetDateTime>,
     pub is_latest: bool,
 }
 

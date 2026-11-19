@@ -9,7 +9,6 @@ edition = "2024"
 anyhow = { workspace = true }
 base64 = { workspace = true }
 bon = { workspace = true }
-chrono = { workspace = true }
 docs_rs_cargo_metadata = { path = "../docs_rs_cargo_metadata", features = ["testing"] }
 docs_rs_database = { path = "../docs_rs_database" }
 docs_rs_registry_api = { path = "../docs_rs_registry_api" }
@@ -19,6 +18,7 @@ docs_rs_types = { path = "../docs_rs_types" }
 serde_json = { workspace = true }
 sqlx = { workspace = true }
 tempfile = { workspace = true }
+time = { workspace = true }
 tracing = { workspace = true }
 
 [lints]

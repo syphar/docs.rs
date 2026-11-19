@@ -7,11 +7,11 @@ use crate::{
     types::FileRange,
 };
 use anyhow::{Result, bail};
-use chrono::Utc;
 use dashmap::DashMap;
 use docs_rs_headers::compute_etag;
 use futures_util::stream::{self, BoxStream, StreamExt as _};
 use itertools::Itertools as _;
+use time::OffsetDateTime;
 use tokio::fs;
 
 pub(crate) type UploadRejectionPredicate = fn(&str) -> bool;
@@ -89,7 +89,7 @@ impl StorageBackendMethods for MemoryBackend {
         let blob = Blob {
             path,
             mime,
-            date_updated: Utc::now(),
+            date_updated: OffsetDateTime::now_utc(),
             etag: Some(compute_etag(&content)),
             content,
             compression,

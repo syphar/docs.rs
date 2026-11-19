@@ -556,7 +556,6 @@ pub async fn add_build_logs(
 mod test {
     use super::*;
     use crate::testing::TestDatabase;
-    use chrono::NaiveDate;
     use docs_rs_cargo_metadata::CargoMetadata;
     use docs_rs_registry_api::OwnerKind;
     use docs_rs_types::{
@@ -566,6 +565,7 @@ mod test {
     use futures_util::stream::TryStreamExt;
     use std::{collections::BTreeMap, iter, slice};
     use test_case::test_case;
+    use time::macros::date;
 
     const RUSTC_VERSION: &str = "rustc 1.84.0-nightly (e7c0d2750 2024-10-15)";
 
@@ -738,10 +738,7 @@ mod test {
         assert_eq!(row.rustc_version, Some(RUSTC_VERSION.into()));
         assert_eq!(row.docsrs_version, Some("docsrs_version".into()));
         assert_eq!(row.build_status, BuildStatus::Success);
-        assert_eq!(
-            row.rustc_nightly_date,
-            Some(NaiveDate::from_ymd_opt(2024, 10, 15).unwrap())
-        );
+        assert_eq!(row.rustc_nightly_date, Some(date!(2024 - 10 - 15)));
         assert!(row.errors.is_none());
         assert!(row.error_kind.is_none());
 
@@ -794,10 +791,7 @@ mod test {
         assert_eq!(row.documentation_size, Some(42));
         assert_eq!(row.documentation_file_count, Some(7));
         assert_eq!(row.memory_peak, Some(23));
-        assert_eq!(
-            row.rustc_nightly_date,
-            Some(NaiveDate::from_ymd_opt(2024, 10, 15).unwrap())
-        );
+        assert_eq!(row.rustc_nightly_date, Some(date!(2024 - 10 - 15)));
         assert!(row.errors.is_none());
         assert!(row.error_kind.is_none());
 

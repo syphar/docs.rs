@@ -1,6 +1,5 @@
 use crate::FakeGithubStats;
 use anyhow::{Context as _, Result, bail};
-use chrono::{DateTime, NaiveDate, Utc};
 use docs_rs_cargo_metadata::{Dependency, MetadataPackage, Target};
 use docs_rs_database::{
     Pool,
@@ -23,6 +22,7 @@ use std::{
     fmt, iter,
     sync::Arc,
 };
+use time::{Date, Month, OffsetDateTime};
 use tracing::debug;
 
 /// Create a fake release in the database that failed before the build.
@@ -165,7 +165,7 @@ impl<'a> FakeRelease<'a> {
         self
     }
 
-    pub fn release_time(mut self, new: DateTime<Utc>) -> Self {
+    pub fn release_time(mut self, new: OffsetDateTime) -> Self {
         self.registry_release_data.release_time = Some(new);
         self
     }
@@ -574,9 +574,10 @@ impl<'a> FakeRelease<'a> {
 }
 
 impl FakeBuild {
-    pub fn rustc_version_date(self, year: i32, month: u32, day: u32) -> Self {
-        let date = NaiveDate::from_ymd_opt(year, month, day)
-            .unwrap_or_else(|| panic!("invalid fake date {year}-{month}-{day}"));
+    pub fn rustc_version_date(self, year: i32, month: u8, day: u8) -> Self {
+        let date = Month::try_from(month)
+            .and_then(|month| Date::from_calendar_date(year, month, day))
+            .unwrap_or_else(|_| panic!("invalid fake date {year}-{month}-{day}"));
         Self {
             rustc_version: Some(fake_rustc_version(date)),
             ..self
@@ -761,7 +762,7 @@ impl Default for FakeBuild {
     }
 }
 
-fn fake_rustc_version(date: NaiveDate) -> RustcVersion {
+fn fake_rustc_version(date: Date) -> RustcVersion {
     RustcVersion::new(
         Version::parse("2.0.0-nightly").expect("valid semver"),
         "000000000",
@@ -770,5 +771,5 @@ fn fake_rustc_version(date: NaiveDate) -> RustcVersion {
 }
 
 fn default_rustc_version() -> RustcVersion {
-    fake_rustc_version(NaiveDate::from_ymd_opt(1970, 1, 1).expect("valid date"))
+    fake_rustc_version(time::macros::date!(1970 - 01 - 01))
 }

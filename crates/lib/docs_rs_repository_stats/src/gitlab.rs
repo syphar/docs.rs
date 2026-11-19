@@ -1,6 +1,5 @@
 use anyhow::Result;
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
 use docs_rs_utils::APP_USER_AGENT;
 use reqwest::header::{ACCEPT, AUTHORIZATION, CONTENT_TYPE, HeaderMap, HeaderValue};
 use reqwest_middleware::{ClientBuilder, ClientWithMiddleware};
@@ -8,6 +7,7 @@ use reqwest_retry::{RetryTransientMiddleware, policies::ExponentialBackoff};
 use serde::Deserialize;
 use std::collections::HashSet;
 use std::str::FromStr;
+use time::OffsetDateTime;
 use tracing::warn;
 
 use crate::{
@@ -270,7 +270,8 @@ struct GraphProjectNode {
 struct GraphProject {
     id: String,
     full_path: String,
-    last_activity_at: Option<DateTime<Utc>>,
+    #[serde(default, with = "time::serde::rfc3339::option")]
+    last_activity_at: Option<OffsetDateTime>,
     description: Option<String>,
     star_count: i64,
     forks_count: i64,

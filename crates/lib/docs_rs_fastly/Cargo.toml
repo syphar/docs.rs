@@ -9,7 +9,6 @@ testing = ["dep:tokio"]
 
 [dependencies]
 anyhow = { workspace = true }
-chrono = { workspace = true }
 docs_rs_config = { path = "../docs_rs_config" }
 docs_rs_env_vars = { path = "../docs_rs_env_vars" }
 docs_rs_headers = { path = "../docs_rs_headers" }
@@ -22,6 +21,7 @@ opentelemetry = { workspace = true }
 reqwest = { workspace = true }
 reqwest-middleware = { workspace = true }
 reqwest-retry = { workspace = true }
+time = { workspace = true }
 tokio = { workspace = true, optional = true }
 tracing = { workspace = true }
 url = { workspace = true }

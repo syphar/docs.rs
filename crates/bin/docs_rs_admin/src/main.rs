@@ -4,7 +4,6 @@ mod repackage;
 pub(crate) mod testing;
 
 use anyhow::{Context as _, Result, bail};
-use chrono::{NaiveDate, Utc};
 use clap::{Parser, Subcommand};
 use docs_rs_build_limits::{Overrides, blacklist};
 use docs_rs_build_queue::priority::{
@@ -26,6 +25,7 @@ use docs_rs_uri::EscapedURI;
 use futures_util::{StreamExt, TryStreamExt as _};
 use rebuilds::queue_rebuilds_faulty_rustdoc;
 use std::iter;
+use time::{Date, OffsetDateTime, macros::format_description};
 
 #[tokio::main]
 async fn main() -> Result<()> {
@@ -40,6 +40,10 @@ async fn main() -> Result<()> {
     }
 
     Ok(())
+}
+
+fn parse_date(s: &str) -> Result<Date, time::error::Parse> {
+    Date::parse(s, format_description!("[year]-[month]-[day]"))
 }
 
 #[derive(Debug, Clone, PartialEq, Parser)]
@@ -143,12 +147,12 @@ enum QueueSubcommand {
     /// Queue rebuilds for broken nightly versions of rustdoc, either for a single date (start) or a range (start inclusive, end exclusive)
     RebuildBrokenNightly {
         /// Start date of nightly builds to rebuild (inclusive)
-        #[arg(name = "START", short = 's', long = "start")]
-        start_nightly_date: NaiveDate,
+        #[arg(name = "START", short = 's', long = "start", value_parser = parse_date)]
+        start_nightly_date: Date,
 
         /// End date of nightly builds to rebuild (exclusive, optional)
-        #[arg(name = "END", short = 'e', long = "end")]
-        end_nightly_date: Option<NaiveDate>,
+        #[arg(name = "END", short = 'e', long = "end", value_parser = parse_date)]
+        end_nightly_date: Option<Date>,
     },
 }
 
@@ -565,7 +569,7 @@ enum AlertSubcommand {
     /// Set the alert shown to users as popup.
     Set {
         /// Identifier used to remember dismissals; defaults to the current Unix timestamp.
-        #[arg(long, default_value_t = Utc::now().timestamp() as usize)]
+        #[arg(long, default_value_t = OffsetDateTime::now_utc().unix_timestamp() as usize)]
         alert_id: usize,
         /// HTML text that will be shown as popup to the users.
         text: String,

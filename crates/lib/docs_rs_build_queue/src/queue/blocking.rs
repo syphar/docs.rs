@@ -6,6 +6,7 @@ use sqlx::Connection as _;
 #[cfg(test)]
 use std::collections::HashMap;
 use std::sync::Arc;
+use time::OffsetDateTime;
 use tokio::runtime;
 use tracing::error;
 
@@ -116,7 +117,8 @@ impl BuildQueue {
 
         if to_process.attempt == 0
             && let Some(enqueued_at) = to_process.enqueued_at
-            && let Ok(elapsed) = (chrono::Utc::now() - enqueued_at).to_std()
+            && let Ok(elapsed) =
+                std::time::Duration::try_from(OffsetDateTime::now_utc() - enqueued_at)
         {
             self.inner
                 .queue_metrics
@@ -195,7 +197,6 @@ impl BuildQueue {
 mod tests {
     use super::*;
     use crate::{Config, testing::test_env::BlockingTestEnv};
-    use chrono::Utc;
     use docs_rs_types::testing::{BAR, BAZ, FOO, KRATE, V1, V2};
     use pretty_assertions::assert_eq;
     use std::time::Duration;
@@ -278,7 +279,7 @@ mod tests {
             // fake the build-attempt timestamp so it's older
             sqlx::query!(
                 "UPDATE queue SET last_attempt = $1",
-                Utc::now() - chrono::Duration::try_seconds(60).unwrap()
+                OffsetDateTime::now_utc() - time::Duration::seconds(60)
             )
             .execute(&mut *conn)
             .await?;

@@ -19,6 +19,7 @@ use reqwest_middleware::{ClientBuilder, ClientWithMiddleware};
 use reqwest_retry::{RetryTransientMiddleware, policies::ExponentialBackoff};
 use serde::{Deserialize, de::DeserializeOwned};
 use std::{ffi::OsStr, fmt, io, path::Path};
+use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 use tokio::io::{AsyncSeekExt as _, AsyncWriteExt as _};
 use tracing::instrument;
 use url::Url;
@@ -365,7 +366,7 @@ impl RegistryApi {
             release_time: version
                 .pubtime()
                 .map(|pt| {
-                    pt.parse()
+                    OffsetDateTime::parse(pt, &Rfc3339)
                         .context("invalid datetime format in package index")
                 })
                 .transpose()?,
@@ -449,13 +450,13 @@ mod tests {
         models::{ApiError, SearchCrate, SearchMeta, SearchQuery, SearchSort},
         testing::{TestRegistry, registry_entry},
     };
-    use chrono::{DateTime, Utc};
     use crates_index::IndexConfig;
     use docs_rs_crate_archive::testing::create_source_tarball;
     use docs_rs_types::testing::{KRATE, V1, V2};
     use reqwest::{StatusCode, header::CONTENT_TYPE};
     use serde::Serialize;
     use test_case::test_case;
+    use time::macros::datetime;
     use tokio::fs;
 
     async fn test_search(body: impl Serialize) -> Result<Search> {
@@ -854,11 +855,7 @@ mod tests {
         assert_eq!(
             release_data,
             ReleaseData {
-                release_time: Some(
-                    DateTime::parse_from_rfc3339("2024-01-01T00:00:00Z")
-                        .unwrap()
-                        .with_timezone(&Utc)
-                ),
+                release_time: Some(datetime!(2024-01-01 00:00:00 UTC)),
                 yanked: false,
             }
         );

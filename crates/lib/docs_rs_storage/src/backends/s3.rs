@@ -8,6 +8,7 @@ use crate::{
     types::FileRange,
     utils::crc32::crc32_for_path_range,
 };
+use ::time::OffsetDateTime;
 use anyhow::{Context as _, Error, bail};
 use async_stream::try_stream;
 use aws_config::BehaviorVersion;
@@ -23,7 +24,6 @@ use aws_sdk_s3::{
 };
 use aws_smithy_types_convert::date_time::DateTimeExt;
 use base64::{Engine as _, engine::general_purpose::STANDARD as b64};
-use chrono::Utc;
 use docs_rs_headers::{ETag, compute_etag};
 use docs_rs_types::CompressionAlgorithm;
 use docs_rs_utils::{retry_backoff, spawn_blocking};
@@ -416,8 +416,8 @@ impl StorageBackendMethods for S3Backend {
             .last_modified
             // This is a bug from AWS, it should always have a modified date of when it was created if nothing else.
             // Workaround it by passing now as the modification time, since the exact time doesn't really matter.
-            .and_then(|dt| dt.to_chrono_utc().ok())
-            .unwrap_or_else(Utc::now);
+            .and_then(|dt| dt.to_time().ok())
+            .unwrap_or_else(OffsetDateTime::now_utc);
 
         let compression = res.content_encoding.as_ref().and_then(|s| s.parse().ok());
 

@@ -1,5 +1,12 @@
 mod duration_impl {
     use derive_more::{Add, AddAssign, Sum};
+    use jiff::{
+        Span, SpanRelativeTo,
+        fmt::{
+            StdFmtWrite,
+            friendly::{Designator, SpanPrinter},
+        },
+    };
     use sqlx::postgres::types::PgInterval;
     use sqlx::{
         Postgres,
@@ -124,20 +131,26 @@ mod duration_impl {
     }
 
     impl FromStr for Duration {
-        type Err = humantime::DurationError;
+        type Err = jiff::Error;
 
         fn from_str(s: &str) -> Result<Duration, Self::Err> {
             if let Ok(secs) = s.parse::<u64>() {
-                Ok(Duration::from_secs(secs))
-            } else {
-                humantime::parse_duration(s).map(Duration)
+                return Ok(Duration::from_secs(secs));
             }
+            // like `humantime`, a day is always 24 hours. Months & years are rejected.
+            let span: Span = s.parse()?;
+            span.to_duration(SpanRelativeTo::days_are_24_hours())?
+                .try_into()
+                .map(Duration)
         }
     }
 
     impl fmt::Display for Duration {
         fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-            humantime::format_duration(self.0).fmt(f)
+            static PRINTER: SpanPrinter = SpanPrinter::new().designator(Designator::HumanTime);
+            PRINTER
+                .print_unsigned_duration(&self.0, StdFmtWrite(f))
+                .map_err(|_| fmt::Error)
         }
     }
 
@@ -213,6 +226,31 @@ mod tests {
                 Duration::from_nanos(expected)
             );
         }
+    }
+
+    #[test_case("4m", Duration::from_mins(4))]
+    #[test_case("1h 30m", Duration::from_mins(90))]
+    #[test_case("2d", Duration::from_days(2))]
+    #[test_case("1w", Duration::from_weeks(1))]
+    #[test_case("1day 2h", Duration::from_hours(26))]
+    #[test_case("150ms", Duration::from_millis(150))]
+    fn test_parse_units(input: &str, expected: Duration) {
+        assert_eq!(input.parse::<Duration>().unwrap(), expected);
+    }
+
+    #[test_case("-1s"; "negative")]
+    #[test_case("1 month"; "calendar unit")]
+    #[test_case("abc"; "garbage")]
+    fn test_parse_rejects(input: &str) {
+        assert!(input.parse::<Duration>().is_err());
+    }
+
+    #[test_case(Duration::from_mins(90), "1h 30m")]
+    #[test_case(Duration::from_millis(1500), "1s 500ms")]
+    #[test_case(Duration::ZERO, "0s")]
+    fn test_display(duration: Duration, expected: &str) {
+        assert_eq!(duration.to_string(), expected);
+        assert_eq!(expected.parse::<Duration>().unwrap(), duration);
     }
 
     #[test]

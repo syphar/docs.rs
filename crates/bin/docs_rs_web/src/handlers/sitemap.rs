@@ -13,14 +13,18 @@ use axum::{
 };
 use axum_extra::{TypedHeader, headers::ContentType};
 use bytes::BytesMut;
-use chrono::{Days, NaiveDate, TimeZone, Utc};
 use docs_rs_mimes as mimes;
 use futures_util::{StreamExt as _, pin_mut, stream::BoxStream};
 use std::{iter, sync::LazyLock};
+use time::{
+    Date, Duration, OffsetDateTime,
+    format_description::well_known::Rfc3339,
+    macros::{datetime, format_description},
+};
 use tracing::{Span, error};
 use tracing_futures::Instrument as _;
 
-const RECENT_SITEMAP_DAYS: u64 = 7;
+const RECENT_SITEMAP_DAYS: i64 = 7;
 
 /// sitemap index
 #[derive(Template)]
@@ -60,9 +64,9 @@ static ALL_BUCKETS: LazyLock<Vec<String>> = LazyLock::new(|| {
 });
 
 pub(crate) async fn sitemapindex_handler() -> impl IntoResponse {
-    let today = Utc::now().date_naive();
+    let today = OffsetDateTime::now_utc().date();
     let recent_sitemaps = (0..RECENT_SITEMAP_DAYS)
-        .map(|days| (today - Days::new(days)).format("%F").to_string())
+        .map(|days| (today - Duration::days(days)).to_string())
         .collect();
 
     SitemapIndex {
@@ -77,7 +81,7 @@ pub(crate) async fn sitemapindex_handler() -> impl IntoResponse {
 struct SitemapItem {
     crate_name: String,
     target_name: String,
-    last_build_time: chrono::DateTime<Utc>,
+    last_build_time: OffsetDateTime,
 }
 
 impl SitemapItem {
@@ -85,9 +89,9 @@ impl SitemapItem {
         self.last_build_time
             // On Aug 27 2022 we added `<link rel="canonical">` to all pages,
             // so they should all get recrawled if they haven't been since then.
-            .max(Utc.with_ymd_and_hms(2022, 8, 28, 0, 0, 0).unwrap())
-            .format("%+")
-            .to_string()
+            .max(datetime!(2022-08-28 00:00:00 UTC))
+            .format(&Rfc3339)
+            .expect("UTC timestamps always format as RFC 3339")
     }
 }
 
@@ -229,23 +233,15 @@ pub(crate) async fn sitemap_handler(
 }
 
 pub(crate) async fn recent_sitemap_handler(
-    Path(date): Path<NaiveDate>,
+    Path(date): Path<String>,
     conn: DbConnection,
 ) -> AxumResult<impl IntoResponse> {
-    let next_day = date
-        .checked_add_days(Days::new(1))
-        .ok_or(AxumNope::ResourceNotFound)?;
+    let date = Date::parse(&date, format_description!("[year]-[month]-[day]"))
+        .map_err(|err| AxumNope::BadRequest(err.into()))?;
+    let next_day = date.next_day().ok_or(AxumNope::ResourceNotFound)?;
 
-    let day_start = Utc.from_utc_datetime(
-        &date
-            .and_hms_opt(0, 0, 0)
-            .expect("00:00:00 is always a valid time"),
-    );
-    let day_end = Utc.from_utc_datetime(
-        &next_day
-            .and_hms_opt(0, 0, 0)
-            .expect("00:00:00 is always a valid time"),
-    );
+    let day_start = date.midnight().assume_utc();
+    let day_end = next_day.midnight().assume_utc();
 
     Ok(stream_sitemap(conn, move |conn| {
         Box::pin(
@@ -281,8 +277,8 @@ mod tests {
     };
     use anyhow::Result;
     use axum::http::StatusCode;
-    use chrono::{TimeDelta, TimeZone as _, Utc};
     use test_case::test_case;
+    use time::{OffsetDateTime, macros::datetime};
 
     #[test]
     fn buckets_sorted() {
@@ -316,15 +312,15 @@ mod tests {
 
     #[test_case(0, true; "today")]
     #[test_case(-1, true; "yesterday")]
-    #[test_case(1 - RECENT_SITEMAP_DAYS as i64, true; "oldest")]
-    #[test_case(-(RECENT_SITEMAP_DAYS as i64), false; "too old")]
+    #[test_case(1 - RECENT_SITEMAP_DAYS, true; "oldest")]
+    #[test_case(-RECENT_SITEMAP_DAYS, false; "too old")]
     #[test_case(1, false; "tomorrow")]
     #[tokio::test(flavor = "multi_thread")]
     async fn sitemap_index_recent(offset_days: i64, listed: bool) -> Result<()> {
         let env = TestEnvironment::new().await?;
         let content = sitemap(&env.web_app().await, "/sitemap.xml").await?;
 
-        let date = Utc::now().date_naive() + TimeDelta::days(offset_days);
+        let date = OffsetDateTime::now_utc().date() + time::Duration::days(offset_days);
         assert_eq!(
             content.contains(&format!(
                 "https://docs.rs/-/sitemap/recent/{date}/sitemap.xml"
@@ -412,7 +408,7 @@ mod tests {
         env.fake_release()
             .await
             .name("some_random_crate")
-            .release_time(Utc.with_ymd_and_hms(2020, 1, 1, 0, 0, 0).unwrap())
+            .release_time(datetime!(2020-01-01 00:00:00 UTC))
             .create()
             .await?;
 
@@ -423,14 +419,14 @@ mod tests {
                    INNER JOIN crates ON crates.id = releases.crate_id
                    WHERE release_build_status.rid = releases.id
                      AND crates.name = $2"#,
-            Utc.with_ymd_and_hms(2020, 1, 1, 0, 0, 0).unwrap(),
+            datetime!(2020-01-01 00:00:00 UTC),
             "some_random_crate",
         )
         .execute(&mut *db.get_async().await?)
         .await?;
 
         let content = sitemap(&web, "/-/sitemap/so/sitemap.xml").await?;
-        assert!(content.contains("2022-08-28T00:00:00+00:00"));
+        assert!(content.contains("2022-08-28T00:00:00Z"));
         Ok(())
     }
 
@@ -439,8 +435,8 @@ mod tests {
         let env = TestEnvironment::new().await?;
         let web = env.web_app().await;
 
-        let now = Utc::now();
-        let today = now.date_naive().to_string();
+        let now = OffsetDateTime::now_utc();
+        let today = now.date().to_string();
 
         env.fake_release()
             .await

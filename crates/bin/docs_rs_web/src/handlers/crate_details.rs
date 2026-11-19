@@ -19,7 +19,6 @@ use axum::{
     extract::{RawQuery, State},
     response::{IntoResponse, Response as AxumResponse},
 };
-use chrono::{DateTime, Utc};
 use docs_rs_cargo_metadata::{Dependency, ReleaseDependencyList};
 use docs_rs_database::crate_details::{Release, parse_doc_targets};
 use docs_rs_registry_api::OwnerKind;
@@ -30,6 +29,7 @@ use docs_rs_types::{
 use docs_rs_uri::EscapedURI;
 use futures_util::stream::TryStreamExt;
 use std::sync::Arc;
+use time::OffsetDateTime;
 use tracing::warn;
 
 // TODO: Add target name and versions
@@ -42,7 +42,7 @@ pub(crate) struct CrateDetails {
     pub(crate) dependencies: Vec<Dependency>,
     readme: Option<String>,
     rustdoc: Option<String>, // this is description_long in database
-    release_time: Option<DateTime<Utc>>,
+    release_time: Option<OffsetDateTime>,
     build_status: BuildStatus,
     pub latest_build_id: Option<BuildId>,
     last_successful_build: Option<Version>,

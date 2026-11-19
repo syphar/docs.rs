@@ -16,7 +16,7 @@ tracing = { workspace = true }
 
 [build-dependencies]
 anyhow = { workspace = true }
-time = "0.3"
+time = { workspace = true }
 tokio = { workspace = true }
 
 [lints]

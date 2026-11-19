@@ -92,10 +92,14 @@ impl TemplateData {
 pub mod filters {
     use askama::Values;
     use askama::filters::Safe;
-    use chrono::{DateTime, Utc};
     use std::borrow::Cow;
     use std::fmt::Display;
     use std::time::Duration;
+    use time::{
+        OffsetDateTime,
+        format_description::{BorrowedFormatItem, well_known::Rfc3339},
+        macros::format_description,
+    };
 
     /// Format an integer with commas separating groups of three digits.
     #[askama::filter_fn]
@@ -151,10 +155,46 @@ pub mod filters {
     }
 
     /// Prettily format a timestamp
-    // TODO: This can be replaced by chrono
     #[askama::filter_fn]
-    pub fn timeformat(value: &DateTime<Utc>, _: &dyn Values) -> askama::Result<String> {
+    pub fn timeformat(value: &OffsetDateTime, _: &dyn Values) -> askama::Result<String> {
         Ok(crate::utils::duration_to_str(*value))
+    }
+
+    fn format_time(
+        value: &OffsetDateTime,
+        format: &[BorrowedFormatItem<'_>],
+    ) -> askama::Result<String> {
+        value.format(format).map_err(askama::Error::custom)
+    }
+
+    /// `2020-01-02T03:04:05.123Z`
+    #[askama::filter_fn]
+    pub fn rfc3339(value: &OffsetDateTime, _: &dyn Values) -> askama::Result<String> {
+        value.format(&Rfc3339).map_err(askama::Error::custom)
+    }
+
+    /// `2020-01-02T03:04:05Z`
+    #[askama::filter_fn]
+    pub fn iso_datetime(value: &OffsetDateTime, _: &dyn Values) -> askama::Result<String> {
+        format_time(
+            value,
+            format_description!("[year]-[month]-[day]T[hour]:[minute]:[second]Z"),
+        )
+    }
+
+    /// `2020-01-02 03:04:05`
+    #[askama::filter_fn]
+    pub fn datetime(value: &OffsetDateTime, _: &dyn Values) -> askama::Result<String> {
+        format_time(
+            value,
+            format_description!("[year]-[month]-[day] [hour]:[minute]:[second]"),
+        )
+    }
+
+    /// `02 January 2020`
+    #[askama::filter_fn]
+    pub fn long_date(value: &OffsetDateTime, _: &dyn Values) -> askama::Result<String> {
+        format_time(value, format_description!("[day] [month repr:long] [year]"))
     }
 
     #[askama::filter_fn]

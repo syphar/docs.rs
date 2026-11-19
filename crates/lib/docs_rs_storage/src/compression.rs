@@ -117,10 +117,10 @@ mod tests {
     use super::*;
     use crate::{StreamingBlob, errors::SizeLimitReached};
     use anyhow::Result;
-    use chrono::Utc;
     use docs_rs_types::ByteSize;
     use strum::IntoEnumIterator;
     use test_case::test_case;
+    use time::OffsetDateTime;
 
     #[test]
     fn test_compression() {
@@ -216,7 +216,7 @@ mod tests {
         let stream = StreamingBlob {
             path: "some_path.db".into(),
             mime: mime::APPLICATION_OCTET_STREAM,
-            date_updated: Utc::now(),
+            date_updated: OffsetDateTime::now_utc(),
             etag: None,
             compression: Some(alg),
             content_length: Some(compressed_index_content.len()),

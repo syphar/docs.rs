@@ -16,7 +16,6 @@ use axum_extra::{
     TypedHeader,
     headers::{Authorization, authorization::Bearer},
 };
-use chrono::{DateTime, Utc};
 use constant_time_eq::constant_time_eq;
 use docs_rs_build_limits::Limits;
 use docs_rs_build_queue::{AsyncBuildQueue, PRIORITY_MANUAL_FROM_CRATES_IO};
@@ -24,6 +23,7 @@ use docs_rs_context::Context;
 use docs_rs_types::{BuildId, BuildStatus, Duration, KrateName, RustcVersion, Version};
 use http::StatusCode;
 use std::sync::Arc;
+use time::OffsetDateTime;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Build {
@@ -31,7 +31,7 @@ pub(crate) struct Build {
     pub rustc_version: Option<RustcVersion>,
     docsrs_version: Option<String>,
     pub build_status: BuildStatus,
-    pub build_time: Option<DateTime<Utc>>,
+    pub build_time: Option<OffsetDateTime>,
     build_duration: Option<Duration>,
     memory_peak: Option<i64>,
     errors: Option<String>,

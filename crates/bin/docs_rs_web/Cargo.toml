@@ -19,7 +19,6 @@ axum-extra = { workspace = true }
 base64 = { workspace = true }
 bon = { workspace = true }
 bytes = { workspace = true }
-chrono = { workspace = true }
 clap = { workspace = true }
 comrak = { version = "1.2.0", default-features = false }
 constant_time_eq = "0.6.0"
@@ -61,6 +60,7 @@ sqlx = { workspace = true }
 strum = { workspace = true }
 syntect = { version = "5.0.0", default-features = false, features = ["dump-load", "html", "parsing", "regex-onig"] }
 thiserror = { workspace = true }
+time = { workspace = true }
 tokio = { workspace = true }
 tokio-util = { workspace = true, features = ["io"] }
 toml = { workspace = true }
