@@ -1,3 +1,4 @@
+pub mod builders;
 mod config;
 pub mod crate_details;
 mod errors;

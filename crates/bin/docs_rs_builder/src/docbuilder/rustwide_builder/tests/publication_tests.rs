@@ -81,7 +81,7 @@ fn publish_release(
         let mut conn = env.pool()?.get_async().await?;
         let crate_id = initialize_crate(&mut conn, name).await?;
         let release_id = initialize_release(&mut conn, crate_id, &V0_1).await?;
-        let build_id = initialize_build(&mut conn, release_id).await?;
+        let build_id = initialize_build(&mut conn, release_id, "test-builder").await?;
         Ok::<_, Error>((crate_id, release_id, build_id))
     })?;
     let result = builder.publish_release(name, &V0_1, crate_id, release_id, build_id, release);
@@ -405,6 +405,27 @@ fn blacklisted_crate_is_skipped_without_reattempt() -> Result<()> {
     assert!(!blocking_storage.exists(&source_archive_path(&name, &V0_1))?);
     assert!(!blocking_storage.exists(&rustdoc_archive_path(&name, &V0_1))?);
     assert!(fetch_build_logs(&env, fetch_build_result(&env, &name)?.id)?.is_empty());
+    Ok(())
+}
+
+#[test]
+#[ignore]
+fn rustc_version_is_recorded_per_builder() -> Result<()> {
+    let env = environment()?;
+    let builder = env.build_builder()?;
+    builder.record_rustc_version();
+
+    let builders = env.runtime().block_on(async {
+        let mut conn = env.pool()?.get_async().await?;
+        builders::list(&mut conn).await
+    })?;
+    assert_eq!(
+        builders,
+        vec![builders::Builder {
+            name: "test-builder".into(),
+            rustc_version: builder.environment.rustc_version()?,
+        }]
+    );
     Ok(())
 }
 

@@ -9,16 +9,14 @@ use askama::Template;
 use axum::{extract::State, http::StatusCode, response::IntoResponse};
 use docs_rs_build_limits::Limits;
 use docs_rs_context::Context;
-use docs_rs_database::service_config::{ConfigName, get_config};
-use docs_rs_types::RustcVersion;
+use docs_rs_database::builders::{self, Builder};
 use std::sync::Arc;
 
 #[derive(Template)]
 #[template(path = "core/about/builds.html")]
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct AboutBuilds {
-    /// The current version of rustc that docs.rs is using to build crates
-    rustc_version: Option<RustcVersion>,
+    builders: Vec<Builder>,
     /// The default crate build limits
     limits: Limits,
     /// Just for the template, since this isn't shared with AboutPage
@@ -37,7 +35,7 @@ pub(crate) async fn about_builds_handler(
     State(context): State<Arc<Context>>,
 ) -> AxumResult<impl IntoResponse> {
     Ok(AboutBuilds {
-        rustc_version: get_config(&mut conn, ConfigName::RustcVersion).await?,
+        builders: builders::list(&mut conn).await?,
         limits: Limits::from_config(context.config().build_limits()?),
         active_tab: "builds",
     })
@@ -130,6 +128,27 @@ mod tests {
             }
         }
         web.assert_success("/about").await?;
+        Ok(())
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn builds_page_shows_rustc_versions() -> Result<()> {
+        let env = TestEnvironment::new().await?;
+        let web = env.web_app().await;
+        let mut conn = env.async_conn().await?;
+
+        let page = web.assert_success("/about/builds").await?.text().await?;
+        assert!(!page.contains("version in use"));
+
+        builders::set_rustc_version(&mut conn, "builder-1", "rustc 1.0.0-nightly").await?;
+        let page = web.assert_success("/about/builds").await?.text().await?;
+        assert!(page.contains("The current version in use is <code>rustc 1.0.0-nightly</code>"));
+        assert!(!page.contains("builder-1"));
+
+        builders::set_rustc_version(&mut conn, "builder-2", "rustc 2.0.0-nightly").await?;
+        let page = web.assert_success("/about/builds").await?.text().await?;
+        assert!(page.contains("<li>builder-1: <code>rustc 1.0.0-nightly</code></li>"));
+        assert!(page.contains("<li>builder-2: <code>rustc 2.0.0-nightly</code></li>"));
         Ok(())
     }
 

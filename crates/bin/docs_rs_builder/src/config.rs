@@ -8,6 +8,8 @@ use std::{path::PathBuf, sync::Arc};
 
 #[derive(Debug)]
 pub struct Config {
+    /// Must be unique per builder, also when several run on one host.
+    pub builder_name: String,
     pub prefix: PathBuf,
     pub temp_dir: PathBuf,
 
@@ -53,7 +55,13 @@ impl AppConfig for Config {
             .map(CpuLimit::Cores)
             .or(build_cpu_limit.map(CpuLimit::Quota));
 
+        let builder_name = match maybe_env("DOCSRS_BUILDER_NAME")? {
+            Some(name) => name,
+            None => hostname::get()?.to_string_lossy().into_owned(),
+        };
+
         Ok(Self {
+            builder_name,
             min_queue_length: maybe_env("DOCSRS_BUILD_MIN_QUEUE_LENGTH")?,
             temp_dir: prefix.join("tmp"),
             prefix,
@@ -90,6 +98,7 @@ impl AppConfig for Config {
             )
         }
 
+        config.builder_name = "test-builder".into();
         config.include_default_targets = true;
         config.rustwide_workspace = docs_rs_rustwide::testing::test_workspace_path();
         config.docker_image = Some(docs_rs_rustwide::testing::test_sandbox_image());

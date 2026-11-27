@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO builders (name, rustc_version)\n         VALUES ($1, $2)\n         ON CONFLICT (name) DO UPDATE\n         SET rustc_version = EXCLUDED.rustc_version, updated_at = NOW()",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "50420594b0a653655bc95bd7c906fd523f290b4c6691ab5c3948af12d88f5b10"
+}

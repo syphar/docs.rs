@@ -224,7 +224,6 @@ where
     E: BuildError,
 {
     debug!("updating build after finishing");
-    let hostname = hostname::get()?;
     let documentation_file_count = documentation_file_count
         .map(i64::try_from)
         .transpose()
@@ -236,21 +235,19 @@ where
              rustc_version = $1,
              docsrs_version = $2,
              build_status = $3,
-             build_server = $4,
-             errors = $5,
-             documentation_size = $6,
-             documentation_file_count = $11,
-             rustc_nightly_date = $7,
+             errors = $4,
+             documentation_size = $5,
+             documentation_file_count = $10,
+             rustc_nightly_date = $6,
              build_finished = NOW(),
-             error_kind = $8,
-             memory_peak = $9
+             error_kind = $7,
+             memory_peak = $8
          WHERE
-            id = $10
+            id = $9
          RETURNING rid as "rid: ReleaseId" "#,
         rustc_version as _,
         docsrs_version,
         build_status as BuildStatus,
-        hostname.to_str().unwrap_or(""),
         build_error.map(|err| err.to_string()),
         documentation_size as _,
         rustc_version.date(),
@@ -340,9 +337,8 @@ pub async fn initialize_release(
 pub async fn initialize_build(
     conn: &mut sqlx::PgConnection,
     release_id: ReleaseId,
+    build_server: &str,
 ) -> Result<BuildId> {
-    let hostname = hostname::get()?;
-
     sqlx::query!(
         r#"UPDATE builds
            SET
@@ -364,7 +360,7 @@ pub async fn initialize_build(
          RETURNING id as "id: BuildId" "#,
         release_id.0,
         BuildStatus::InProgress as BuildStatus,
-        hostname.to_str().unwrap_or(""),
+        build_server,
     )
     .fetch_one(&mut *conn)
     .await?;
@@ -664,7 +660,7 @@ mod test {
         let mut conn = db.async_conn().await?;
         let crate_id = initialize_crate(&mut conn, &KRATE).await?;
         let release_id = initialize_release(&mut conn, crate_id, &V0_1).await?;
-        let build_id = initialize_build(&mut conn, release_id).await?;
+        let build_id = initialize_build(&mut conn, release_id, "test-builder").await?;
 
         update_build_with_error(
             &mut conn,
@@ -705,7 +701,7 @@ mod test {
         let mut conn = db.async_conn().await?;
         let crate_id = initialize_crate(&mut conn, &KRATE).await?;
         let release_id = initialize_release(&mut conn, crate_id, &V0_1).await?;
-        let build_id = initialize_build(&mut conn, release_id).await?;
+        let build_id = initialize_build(&mut conn, release_id, "test-builder").await?;
 
         finish_build(
             &mut conn,
@@ -755,7 +751,7 @@ mod test {
         let mut conn = db.async_conn().await?;
         let crate_id = initialize_crate(&mut conn, &KRATE).await?;
         let release_id = initialize_release(&mut conn, crate_id, &V0_1).await?;
-        let build_id = initialize_build(&mut conn, release_id).await?;
+        let build_id = initialize_build(&mut conn, release_id, "test-builder").await?;
 
         finish_build(
             &mut conn,
@@ -811,7 +807,7 @@ mod test {
         let mut conn = db.async_conn().await?;
         let crate_id = initialize_crate(&mut conn, &KRATE).await?;
         let release_id = initialize_release(&mut conn, crate_id, &V0_1).await?;
-        let build_id = initialize_build(&mut conn, release_id).await?;
+        let build_id = initialize_build(&mut conn, release_id, "test-builder").await?;
 
         finish_build(
             &mut conn,
@@ -1155,7 +1151,7 @@ mod test {
         let crate_id = initialize_crate(&mut conn, &KRATE).await?;
         let release_id = initialize_release(&mut conn, crate_id, &V1).await?;
 
-        let build_id = initialize_build(&mut conn, release_id).await?;
+        let build_id = initialize_build(&mut conn, release_id, "test-builder").await?;
 
         let id = sqlx::query_scalar!(
             r#"SELECT id as "id: BuildId" FROM builds WHERE rid = $1"#,
@@ -1166,7 +1162,7 @@ mod test {
 
         assert_eq!(build_id, id);
 
-        let another_build_id = initialize_build(&mut conn, release_id).await?;
+        let another_build_id = initialize_build(&mut conn, release_id, "test-builder").await?;
         assert_ne!(build_id, another_build_id);
 
         Ok(())
@@ -1180,8 +1176,8 @@ mod test {
         let crate_id = initialize_crate(&mut conn, &KRATE).await?;
         let release_id = initialize_release(&mut conn, crate_id, &V1).await?;
 
-        let first_build_id = initialize_build(&mut conn, release_id).await?;
-        let second_build_id = initialize_build(&mut conn, release_id).await?;
+        let first_build_id = initialize_build(&mut conn, release_id, "test-builder").await?;
+        let second_build_id = initialize_build(&mut conn, release_id, "test-builder").await?;
 
         assert_ne!(first_build_id, second_build_id);
 

@@ -15,10 +15,18 @@
 
             <p>
                 All crates are built in a sandbox using the nightly release of the Rust compiler.
-                {%- if let Some(rustc_version) = rustc_version %}
-                The current version in use is <code>{{ rustc_version }}</code>.
+                {%- if builders.len() == 1 %}
+                The current version in use is <code>{{ builders[0].rustc_version }}</code>.
                 {%- endif -%}
             </p>
+            {%- if builders.len() > 1 %}
+            <p>The versions currently in use are:</p>
+            <ul>
+                {%- for builder in builders %}
+                <li>{{ builder.name }}: <code>{{ builder.rustc_version }}</code></li>
+                {%- endfor %}
+            </ul>
+            {%- endif %}
 
             <h3 id="notes-on-docsrs"> <a href="#notes-on-docsrs">Notes on using Docs.rs</a> </h3>
 

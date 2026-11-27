@@ -6,7 +6,7 @@ use docs_rs_build_queue::BuildPackageSummary;
 use docs_rs_cargo_metadata::MetadataPackage;
 use docs_rs_context::Context;
 use docs_rs_database::{
-    Pool,
+    Pool, builders,
     releases::{
         add_build_logs, add_doc_coverage, finish_build, finish_release, initialize_build,
         initialize_crate, initialize_release, update_build_with_error,
@@ -129,7 +129,9 @@ impl RustwideBuilder {
     pub fn perform_maintenance(&mut self) -> Result<()> {
         self.sync_configured_toolchain()?;
         let maintenance = self.environment.perform_maintenance()?;
-        self.publish_essential_files_if_needed(maintenance.toolchain_updated)
+        self.publish_essential_files_if_needed(maintenance.toolchain_updated)?;
+        self.record_rustc_version();
+        Ok(())
     }
 
     /// Force a toolchain update and publish new shared rustdoc files when needed.
@@ -142,7 +144,25 @@ impl RustwideBuilder {
             .context("downloading new toolchain failed")?;
 
         debug!(updated, "toolchain update check complete");
-        self.publish_essential_files_if_needed(updated)
+        self.publish_essential_files_if_needed(updated)?;
+        self.record_rustc_version();
+        Ok(())
+    }
+
+    /// Store this builder's rustc version, shown on the about page.
+    ///
+    /// Only logs failures: this is display-only and must not lock the build queue.
+    fn record_rustc_version(&self) {
+        let result = self.environment.rustc_version().and_then(|rustc_version| {
+            self.runtime.block_on(async {
+                let mut conn = self.db.get_async().await?;
+                builders::set_rustc_version(&mut conn, &self.config.builder_name, &rustc_version)
+                    .await
+            })
+        });
+        if let Err(err) = result {
+            warn!(?err, "failed to record builder rustc version");
+        }
     }
 
     fn sync_configured_toolchain(&mut self) -> Result<()> {
@@ -230,7 +250,8 @@ impl RustwideBuilder {
             let mut conn = self.db.get_async().await?;
             let crate_id = initialize_crate(&mut conn, name).await?;
             let release_id = initialize_release(&mut conn, crate_id, version).await?;
-            let build_id = initialize_build(&mut conn, release_id).await?;
+            let build_id =
+                initialize_build(&mut conn, release_id, &self.config.builder_name).await?;
             Ok::<_, Error>((crate_id, release_id, build_id))
         })?;
 
@@ -1086,7 +1107,7 @@ mod tests {
         let release_id = block_on_async_with_conn!(env, |mut conn| async {
             let crate_id = initialize_crate(&mut *conn, &crate_).await?;
             let release_id = initialize_release(&mut *conn, crate_id, &version).await?;
-            let build_id = initialize_build(&mut *conn, release_id).await?;
+            let build_id = initialize_build(&mut *conn, release_id, "test-builder").await?;
             finish_build(
                 &mut *conn,
                 build_id,
