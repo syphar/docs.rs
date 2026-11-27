@@ -138,13 +138,9 @@ mod tests {
         let mut conn = env.async_conn().await?;
 
         let page = web.assert_success("/about/builds").await?.text().await?;
-        assert!(!page.contains("version in use"));
+        assert!(!page.contains("versions currently in use"));
 
         builders::set_rustc_version(&mut conn, "builder-1", "rustc 1.0.0-nightly").await?;
-        let page = web.assert_success("/about/builds").await?.text().await?;
-        assert!(page.contains("The current version in use is <code>rustc 1.0.0-nightly</code>"));
-        assert!(!page.contains("builder-1"));
-
         builders::set_rustc_version(&mut conn, "builder-2", "rustc 2.0.0-nightly").await?;
         let page = web.assert_success("/about/builds").await?.text().await?;
         assert!(page.contains("<li>builder-1: <code>rustc 1.0.0-nightly</code></li>"));

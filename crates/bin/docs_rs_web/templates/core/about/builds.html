@@ -15,11 +15,8 @@
 
             <p>
                 All crates are built in a sandbox using the nightly release of the Rust compiler.
-                {%- if builders.len() == 1 %}
-                The current version in use is <code>{{ builders[0].rustc_version }}</code>.
-                {%- endif -%}
             </p>
-            {%- if builders.len() > 1 %}
+            {%- if !builders.is_empty() %}
             <p>The versions currently in use are:</p>
             <ul>
                 {%- for builder in builders %}
