@@ -16,6 +16,9 @@
             <p>
                 All crates are built in a sandbox using the nightly release of the Rust compiler.
             </p>
+            {%- if builds_locked %}
+            <p>Builds are currently paused.</p>
+            {%- endif %}
             {%- if !builders.is_empty() %}
             <p>The versions currently in use are:</p>
             <ul>

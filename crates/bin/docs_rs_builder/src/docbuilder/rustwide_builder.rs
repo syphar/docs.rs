@@ -70,6 +70,8 @@ pub struct RustwideBuilder {
     registry_config: Arc<docs_rs_registry_api::Config>,
     repository_stats: Arc<RepositoryStatsUpdater>,
     pub(crate) builder_metrics: Arc<BuilderMetrics>,
+    /// Last rustc version written to this builder's `builders` row.
+    recorded_rustc_version: Option<String>,
 }
 
 /// Completed build and source data needed to publish a release.
@@ -117,6 +119,7 @@ impl RustwideBuilder {
             registry_config: context.config().registry_api()?.clone(),
             repository_stats: context.repository_stats()?.clone(),
             builder_metrics: BuilderMetrics::new(context.meter_provider()).into(),
+            recorded_rustc_version: None,
         })
     }
 
@@ -129,9 +132,7 @@ impl RustwideBuilder {
     pub fn perform_maintenance(&mut self) -> Result<()> {
         self.sync_configured_toolchain()?;
         let maintenance = self.environment.perform_maintenance()?;
-        self.publish_essential_files_if_needed(maintenance.toolchain_updated)?;
-        self.record_rustc_version();
-        Ok(())
+        self.publish_essential_files_if_needed(maintenance.toolchain_updated)
     }
 
     /// Force a toolchain update and publish new shared rustdoc files when needed.
@@ -144,24 +145,34 @@ impl RustwideBuilder {
             .context("downloading new toolchain failed")?;
 
         debug!(updated, "toolchain update check complete");
-        self.publish_essential_files_if_needed(updated)?;
-        self.record_rustc_version();
+        self.publish_essential_files_if_needed(updated)
+    }
+
+    /// Mark this builder as running, with its current rustc version.
+    pub fn register(&mut self) -> Result<()> {
+        let rustc_version = self.environment.rustc_version()?;
+        self.runtime.block_on(async {
+            let mut conn = self.db.get_async().await?;
+            builders::register(&mut conn, &self.config.builder_name, &rustc_version).await
+        })?;
+        self.recorded_rustc_version = Some(rustc_version);
         Ok(())
     }
 
-    /// Store this builder's rustc version, shown on the about page.
+    /// Write the rustc version to this builder's row when it changed.
     ///
     /// Only logs failures: this is display-only and must not lock the build queue.
-    fn record_rustc_version(&self) {
-        let result = self.environment.rustc_version().and_then(|rustc_version| {
-            self.runtime.block_on(async {
-                let mut conn = self.db.get_async().await?;
-                builders::set_rustc_version(&mut conn, &self.config.builder_name, &rustc_version)
-                    .await
-            })
+    fn record_rustc_version(&mut self, rustc_version: &str) {
+        if self.recorded_rustc_version.as_deref() == Some(rustc_version) {
+            return;
+        }
+        let result = self.runtime.block_on(async {
+            let mut conn = self.db.get_async().await?;
+            builders::set_rustc_version(&mut conn, &self.config.builder_name, rustc_version).await
         });
-        if let Err(err) = result {
-            warn!(?err, "failed to record builder rustc version");
+        match result {
+            Ok(()) => self.recorded_rustc_version = Some(rustc_version.to_owned()),
+            Err(err) => warn!(?err, "failed to record builder rustc version"),
         }
     }
 
@@ -178,6 +189,7 @@ impl RustwideBuilder {
 
     fn publish_essential_files_if_needed(&mut self, toolchain_updated: bool) -> Result<()> {
         let rustc_version = self.environment.rustc_version()?;
+        self.record_rustc_version(&rustc_version);
         let published = self.runtime.block_on(async {
             let mut conn = self.db.get_async().await?;
             sqlx::query_scalar!(

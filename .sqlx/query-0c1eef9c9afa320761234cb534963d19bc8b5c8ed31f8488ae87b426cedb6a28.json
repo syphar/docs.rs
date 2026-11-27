@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE builders SET last_seen_at = NOW() - INTERVAL '1 hour' WHERE name = 'a'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "0c1eef9c9afa320761234cb534963d19bc8b5c8ed31f8488ae87b426cedb6a28"
+}

@@ -412,20 +412,41 @@ fn blacklisted_crate_is_skipped_without_reattempt() -> Result<()> {
 #[ignore]
 fn rustc_version_is_recorded_per_builder() -> Result<()> {
     let env = environment()?;
-    let builder = env.build_builder()?;
-    builder.record_rustc_version();
-
-    let builders = env.runtime().block_on(async {
-        let mut conn = env.pool()?.get_async().await?;
-        builders::list(&mut conn).await
-    })?;
-    assert_eq!(
-        builders,
+    let runtime = env.runtime();
+    let pool = env.pool()?;
+    let mut builder = env.build_builder()?;
+    let version = builder.environment.rustc_version()?;
+    let active = || -> Result<Vec<builders::Builder>> {
+        runtime.block_on(async {
+            let mut conn = pool.get_async().await?;
+            builders::list_active(&mut conn).await
+        })
+    };
+    let set_db_version = |v: &str| -> Result<()> {
+        runtime.block_on(async {
+            let mut conn = pool.get_async().await?;
+            builders::set_rustc_version(&mut conn, "test-builder", v).await
+        })
+    };
+    let expected = |v: &str| {
         vec![builders::Builder {
             name: "test-builder".into(),
-            rustc_version: builder.environment.rustc_version()?,
+            rustc_version: v.into(),
         }]
-    );
+    };
+
+    builder.register()?;
+    assert_eq!(active()?, expected(&version));
+
+    // unchanged version: no write
+    set_db_version("other")?;
+    builder.record_rustc_version(&version);
+    assert_eq!(active()?, expected("other"));
+
+    // changed version: written
+    builder.recorded_rustc_version = Some("old".into());
+    builder.record_rustc_version(&version);
+    assert_eq!(active()?, expected(&version));
     Ok(())
 }
 

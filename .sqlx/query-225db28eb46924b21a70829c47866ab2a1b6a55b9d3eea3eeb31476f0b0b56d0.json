@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT name, rustc_version FROM builders ORDER BY name",
+  "query": "SELECT name, rustc_version\n         FROM builders\n         WHERE last_seen_at > NOW() - INTERVAL '2 minutes'\n         ORDER BY name",
   "describe": {
     "columns": [
       {
@@ -34,5 +34,5 @@
       false
     ]
   },
-  "hash": "69c91ca645bc9c56dc80ba934d50307dc7d63a7270b72343788cec4067ac10b0"
+  "hash": "225db28eb46924b21a70829c47866ab2a1b6a55b9d3eea3eeb31476f0b0b56d0"
 }

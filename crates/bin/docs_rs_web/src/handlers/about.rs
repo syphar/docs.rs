@@ -17,6 +17,7 @@ use std::sync::Arc;
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct AboutBuilds {
     builders: Vec<Builder>,
+    builds_locked: bool,
     /// The default crate build limits
     limits: Limits,
     /// Just for the template, since this isn't shared with AboutPage
@@ -35,7 +36,8 @@ pub(crate) async fn about_builds_handler(
     State(context): State<Arc<Context>>,
 ) -> AxumResult<impl IntoResponse> {
     Ok(AboutBuilds {
-        builders: builders::list(&mut conn).await?,
+        builders: builders::list_active(&mut conn).await?,
+        builds_locked: context.build_queue()?.builds_locked().await?,
         limits: Limits::from_config(context.config().build_limits()?),
         active_tab: "builds",
     })
@@ -140,11 +142,23 @@ mod tests {
         let page = web.assert_success("/about/builds").await?.text().await?;
         assert!(!page.contains("versions currently in use"));
 
-        builders::set_rustc_version(&mut conn, "builder-1", "rustc 1.0.0-nightly").await?;
-        builders::set_rustc_version(&mut conn, "builder-2", "rustc 2.0.0-nightly").await?;
+        assert!(!page.contains("Builds are currently paused"));
+
+        builders::register(&mut conn, "builder-1", "rustc 1.0.0-nightly").await?;
+        builders::register(&mut conn, "builder-2", "rustc 2.0.0-nightly").await?;
+        builders::register(&mut conn, "stale", "rustc 0.0.0-nightly").await?;
+        sqlx::query!(
+            "UPDATE builders SET last_seen_at = NOW() - INTERVAL '1 hour' WHERE name = 'stale'"
+        )
+        .execute(&mut *conn)
+        .await?;
+        env.build_queue()?.lock_builds().await?;
+
         let page = web.assert_success("/about/builds").await?.text().await?;
         assert!(page.contains("<li>builder-1: <code>rustc 1.0.0-nightly</code></li>"));
         assert!(page.contains("<li>builder-2: <code>rustc 2.0.0-nightly</code></li>"));
+        assert!(!page.contains("stale"));
+        assert!(page.contains("Builds are currently paused"));
         Ok(())
     }
 

@@ -3,11 +3,44 @@ use clap::{Parser, Subcommand};
 use docs_rs_builder::{Config, RustwideBuilder, queue_builder};
 use docs_rs_config::AppConfig as _;
 use docs_rs_context::Context;
-use docs_rs_database::service_config::{ConfigName, get_config};
+use docs_rs_database::{
+    builders,
+    service_config::{ConfigName, get_config},
+};
 use docs_rs_types::{KrateName, RustcVersion, Version};
 use docs_rs_utils::install_shutdown_signal_handlers;
-use std::sync::Arc;
-use tokio::runtime;
+use std::{sync::Arc, time::Duration};
+use tokio::{runtime, task::JoinHandle};
+use tokio_util::sync::CancellationToken;
+use tracing::warn;
+
+/// Keeps this builder listed as running.
+///
+/// A separate task because the build loop blocks for whole builds.
+fn spawn_heartbeat(
+    ctx: &Context,
+    config: &Config,
+    shutdown_token: CancellationToken,
+) -> Result<JoinHandle<()>> {
+    let pool = ctx.pool()?.clone();
+    let name = config.builder_name.clone();
+    Ok(ctx.runtime().spawn(async move {
+        let mut interval = tokio::time::interval(Duration::from_secs(30));
+        loop {
+            tokio::select! {
+                _ = shutdown_token.cancelled() => break,
+                _ = interval.tick() => {}
+            }
+            let result = async {
+                let mut conn = pool.get_async().await?;
+                builders::heartbeat(&mut conn, &name).await
+            };
+            if let Err(err) = result.await {
+                warn!(?err, "builder heartbeat failed");
+            }
+        }
+    }))
+}
 
 fn main() -> Result<()> {
     let logging_config = docs_rs_logging::Config::from_environment()?;
@@ -67,9 +100,25 @@ impl CommandLine {
                 // one-off commands keep the default Ctrl-C behaviour.
                 // Installed before builder initialization, which can be slow.
                 let shutdown_token = install_shutdown_signal_handlers(ctx.runtime())?;
-                let builder = RustwideBuilder::init(config.clone(), &ctx)?;
+                let mut builder = RustwideBuilder::init(config.clone(), &ctx)?;
                 if !shutdown_token.is_cancelled() {
-                    queue_builder(&ctx, &config, builder, &shutdown_token)?;
+                    builder.register()?;
+                    let heartbeat = spawn_heartbeat(&ctx, &config, shutdown_token.clone())?;
+
+                    let result = queue_builder(&ctx, &config, builder, &shutdown_token);
+
+                    shutdown_token.cancel();
+                    ctx.runtime().block_on(async {
+                        let _ = heartbeat.await;
+                        let unregistered = async {
+                            let mut conn = ctx.pool()?.get_async().await?;
+                            builders::unregister(&mut conn, &config.builder_name).await
+                        };
+                        if let Err(err) = unregistered.await {
+                            warn!(?err, "failed to unregister builder");
+                        }
+                    });
+                    result?;
                 }
             }
             Self::Build { subcommand } => subcommand.handle_args(ctx, config)?,
