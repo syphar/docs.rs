@@ -139,11 +139,7 @@ enum BuildSubcommand {
     },
 
     /// update the currently installed rustup toolchain
-    UpdateToolchain {
-        /// Update the toolchain only if no toolchain is currently installed
-        #[arg(name = "ONLY_FIRST_TIME", long = "only-first-time")]
-        only_first_time: bool,
-    },
+    UpdateToolchain,
 
     /// Adds essential files for the installed version of rustc
     AddEssentialFiles,
@@ -168,28 +164,7 @@ impl BuildSubcommand {
                     .context("Building documentation failed")?;
             }
 
-            Self::UpdateToolchain { only_first_time } => {
-                let already_published = ctx.runtime().block_on({
-                    let pool = ctx.pool()?;
-                    async move {
-                        let mut conn = pool
-                            .get_async()
-                            .await
-                            .context("failed to get a database connection")?;
-
-                        sqlx::query_scalar!(
-                            r#"SELECT EXISTS(SELECT 1 FROM essential_files) AS "exists!""#
-                        )
-                        .fetch_one(&mut *conn)
-                        .await
-                        .map_err(anyhow::Error::from)
-                    }
-                })?;
-                if only_first_time && already_published {
-                    println!("update-toolchain was already called in the past, exiting");
-                    return Ok(());
-                }
-
+            Self::UpdateToolchain => {
                 rustwide_builder()?.update_toolchain_and_add_essential_files()?;
             }
 
