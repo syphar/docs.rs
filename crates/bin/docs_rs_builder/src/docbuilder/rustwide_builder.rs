@@ -12,7 +12,7 @@ use docs_rs_database::{
         initialize_crate, initialize_release, update_build_with_error,
         update_crate_data_in_database,
     },
-    service_config::{ConfigName, get_config, set_config},
+    service_config::{ConfigName, get_config},
 };
 use docs_rs_registry_api::RegistryApi;
 use docs_rs_registry_api::ReleaseData;
@@ -247,8 +247,7 @@ impl RustwideBuilder {
             )
             .execute(&mut *conn)
             .await?;
-            // only shown on the about page; last writer wins with several builders
-            set_config(&mut conn, ConfigName::RustcVersion, &rustc_version).await
+            anyhow::Ok(())
         })?;
         Ok(())
     }

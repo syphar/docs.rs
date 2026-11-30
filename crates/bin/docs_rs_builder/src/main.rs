@@ -3,11 +3,8 @@ use clap::{Parser, Subcommand};
 use docs_rs_builder::{Config, RustwideBuilder, queue_builder};
 use docs_rs_config::AppConfig as _;
 use docs_rs_context::Context;
-use docs_rs_database::{
-    builders,
-    service_config::{ConfigName, get_config},
-};
-use docs_rs_types::{KrateName, RustcVersion, Version};
+use docs_rs_database::builders;
+use docs_rs_types::{KrateName, Version};
 use docs_rs_utils::install_shutdown_signal_handlers;
 use std::{sync::Arc, time::Duration};
 use tokio::{runtime, task::JoinHandle};
@@ -172,7 +169,7 @@ impl BuildSubcommand {
             }
 
             Self::UpdateToolchain { only_first_time } => {
-                let rustc_version = ctx.runtime().block_on({
+                let already_published = ctx.runtime().block_on({
                     let pool = ctx.pool()?;
                     async move {
                         let mut conn = pool
@@ -180,10 +177,15 @@ impl BuildSubcommand {
                             .await
                             .context("failed to get a database connection")?;
 
-                        get_config::<RustcVersion>(&mut conn, ConfigName::RustcVersion).await
+                        sqlx::query_scalar!(
+                            r#"SELECT EXISTS(SELECT 1 FROM essential_files) AS "exists!""#
+                        )
+                        .fetch_one(&mut *conn)
+                        .await
+                        .map_err(anyhow::Error::from)
                     }
                 })?;
-                if only_first_time && rustc_version.is_some() {
+                if only_first_time && already_published {
                     println!("update-toolchain was already called in the past, exiting");
                     return Ok(());
                 }

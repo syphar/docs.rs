@@ -491,12 +491,6 @@ fn essential_files_are_published_only_when_needed() -> Result<()> {
     // A published version must skip uploading; an update must still publish.
     builder.publish_essential_files_if_needed(false)?;
     assert!(builder.publish_essential_files_if_needed(true).is_err());
-    // Another builder publishing a different version must not trigger a republish here.
-    runtime.block_on(async {
-        let mut conn = pool.get_async().await?;
-        set_config(&mut conn, ConfigName::RustcVersion, &"other builder").await
-    })?;
-    builder.publish_essential_files_if_needed(false)?;
     // An unpublished version must be published.
     runtime.block_on(async {
         let mut conn = pool.get_async().await?;
