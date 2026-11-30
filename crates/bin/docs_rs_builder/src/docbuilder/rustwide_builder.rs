@@ -27,7 +27,8 @@ use docs_rs_storage::{
     source_archive_path,
 };
 use docs_rs_types::{
-    BuildId, BuildStatus, CompressionAlgorithm, CrateId, KrateName, ReleaseId, Version,
+    BuildId, BuildStatus, CompressionAlgorithm, CrateId, KrateName, ReleaseId, RustcVersion,
+    Version,
 };
 use docs_rs_utils::{Handle, RUSTDOC_STATIC_STORAGE_PREFIX, spawn_blocking};
 use futures_util::future::try_join_all;
@@ -71,7 +72,7 @@ pub struct RustwideBuilder {
     repository_stats: Arc<RepositoryStatsUpdater>,
     pub(crate) builder_metrics: Arc<BuilderMetrics>,
     /// Last rustc version written to this builder's `builders` row.
-    recorded_rustc_version: Option<String>,
+    recorded_rustc_version: Option<RustcVersion>,
 }
 
 /// Completed build and source data needed to publish a release.
@@ -162,8 +163,8 @@ impl RustwideBuilder {
     /// Write the rustc version to this builder's row when it changed.
     ///
     /// Only logs failures: this is display-only and must not lock the build queue.
-    fn record_rustc_version(&mut self, rustc_version: &str) {
-        if self.recorded_rustc_version.as_deref() == Some(rustc_version) {
+    fn record_rustc_version(&mut self, rustc_version: &RustcVersion) {
+        if self.recorded_rustc_version.as_ref() == Some(rustc_version) {
             return;
         }
         let result = self.runtime.block_on(async {
@@ -171,7 +172,7 @@ impl RustwideBuilder {
             builders::set_rustc_version(&mut conn, &self.config.builder_name, rustc_version).await
         });
         match result {
-            Ok(()) => self.recorded_rustc_version = Some(rustc_version.to_owned()),
+            Ok(()) => self.recorded_rustc_version = Some(rustc_version.clone()),
             Err(err) => warn!(?err, "failed to record builder rustc version"),
         }
     }

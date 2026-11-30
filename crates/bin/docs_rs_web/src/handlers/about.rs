@@ -144,9 +144,24 @@ mod tests {
 
         assert!(!page.contains("Builds are currently paused"));
 
-        builders::register(&mut conn, "builder-1", "rustc 1.0.0-nightly").await?;
-        builders::register(&mut conn, "builder-2", "rustc 2.0.0-nightly").await?;
-        builders::register(&mut conn, "stale", "rustc 0.0.0-nightly").await?;
+        builders::register(
+            &mut conn,
+            "builder-1",
+            &"rustc 1.0.0-nightly (abcdef123 2026-01-01)".parse()?,
+        )
+        .await?;
+        builders::register(
+            &mut conn,
+            "builder-2",
+            &"rustc 2.0.0-nightly (abcdef123 2026-01-01)".parse()?,
+        )
+        .await?;
+        builders::register(
+            &mut conn,
+            "stale",
+            &"rustc 0.0.0-nightly (abcdef123 2026-01-01)".parse()?,
+        )
+        .await?;
         sqlx::query!(
             "UPDATE builders SET last_seen_at = NOW() - INTERVAL '1 hour' WHERE name = 'stale'"
         )
@@ -155,8 +170,12 @@ mod tests {
         env.build_queue()?.lock_builds().await?;
 
         let page = web.assert_success("/about/builds").await?.text().await?;
-        assert!(page.contains("<li>builder-1: <code>rustc 1.0.0-nightly</code></li>"));
-        assert!(page.contains("<li>builder-2: <code>rustc 2.0.0-nightly</code></li>"));
+        assert!(page.contains(
+            "<li>builder-1: <code>rustc 1.0.0-nightly (abcdef123 2026-01-01)</code></li>"
+        ));
+        assert!(page.contains(
+            "<li>builder-2: <code>rustc 2.0.0-nightly (abcdef123 2026-01-01)</code></li>"
+        ));
         assert!(!page.contains("stale"));
         assert!(page.contains("Builds are currently paused"));
         Ok(())

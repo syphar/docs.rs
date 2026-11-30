@@ -422,16 +422,17 @@ fn rustc_version_is_recorded_per_builder() -> Result<()> {
             builders::list_active(&mut conn).await
         })
     };
-    let set_db_version = |v: &str| -> Result<()> {
+    let other: RustcVersion = "rustc 1.0.0-nightly (abcdef123 2026-01-01)".parse()?;
+    let set_db_version = |v: &RustcVersion| -> Result<()> {
         runtime.block_on(async {
             let mut conn = pool.get_async().await?;
             builders::set_rustc_version(&mut conn, "test-builder", v).await
         })
     };
-    let expected = |v: &str| {
+    let expected = |v: &RustcVersion| {
         vec![builders::Builder {
             name: "test-builder".into(),
-            rustc_version: v.into(),
+            rustc_version: v.clone(),
         }]
     };
 
@@ -439,12 +440,12 @@ fn rustc_version_is_recorded_per_builder() -> Result<()> {
     assert_eq!(active()?, expected(&version));
 
     // unchanged version: no write
-    set_db_version("other")?;
+    set_db_version(&other)?;
     builder.record_rustc_version(&version);
-    assert_eq!(active()?, expected("other"));
+    assert_eq!(active()?, expected(&other));
 
     // changed version: written
-    builder.recorded_rustc_version = Some("old".into());
+    builder.recorded_rustc_version = Some(other);
     builder.record_rustc_version(&version);
     assert_eq!(active()?, expected(&version));
     Ok(())
