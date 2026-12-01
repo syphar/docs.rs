@@ -817,6 +817,7 @@ impl_axum_webpage! { BuildQueuePage }
 struct InProgressBuild {
     name: KrateName,
     version: Version,
+    build_server: Option<String>,
     elapsed: Option<Duration>,
     average_duration: Option<Duration>,
 }
@@ -838,6 +839,7 @@ pub(crate) async fn build_queue_handler(
         r#"SELECT
             crates.name as "name: KrateName",
             releases.version as "version: Version",
+            builds.build_server,
             CASE
                 WHEN builds.build_started IS NULL THEN NULL
                 ELSE (CURRENT_TIMESTAMP - builds.build_started)
@@ -1954,6 +1956,13 @@ mod tests {
                 .map(|node| node.text_contents().trim().to_string())
                 .collect();
             assert_eq!(in_progress_items, vec![format!("foo {V1}")]);
+
+            let builders: Vec<_> = full
+                .select("table tbody tr td:nth-child(2)")
+                .expect("missing builder column")
+                .map(|node| node.text_contents().trim().to_string())
+                .collect();
+            assert_eq!(builders, vec!["test-builder"]);
 
             let queued_items: Vec<_> = full
                 .select(".queue-list > li > a")

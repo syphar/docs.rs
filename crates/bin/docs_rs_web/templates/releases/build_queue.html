@@ -36,6 +36,7 @@ centered
                     <thead>
                         <tr>
                             <th>release</th>
+                            <th>builder</th>
                             <th>running for</th>
                             <th aria-label="average duration">Ø duration</th>
                         </tr>
@@ -49,6 +50,13 @@ centered
                                     <a href="{{ release_params.builds_url() }}">
                                         {{ release.name }} {{ release.version }}
                                     </a>
+                                </td>
+                                <td>
+                                    {%- if let Some(build_server) = release.build_server -%}
+                                        {{ build_server }}
+                                    {%- else -%}
+                                        &mdash;
+                                    {%- endif -%}
                                 </td>
                                 <td>
                                     {%- if let Some(elapsed) = release.elapsed -%}
@@ -68,7 +76,7 @@ centered
                         {%- endfor %}
                     {%- else %}
                         <tr>
-                            <td colspan="3"><strong>There is nothing currently being built</strong></td>
+                            <td colspan="4"><strong>There is nothing currently being built</strong></td>
                         </tr>
                     {%- endif %}
                     </tbody>
