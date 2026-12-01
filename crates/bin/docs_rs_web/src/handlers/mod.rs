@@ -23,7 +23,7 @@ use anyhow::{Context as _, Error, Result, anyhow, bail};
 use axum::{
     Router as AxumRouter,
     extract::{MatchedPath, Request as AxumRequest},
-    http::StatusCode,
+    http::{HeaderName, HeaderValue, StatusCode},
     middleware,
     middleware::Next,
     response::{IntoResponse, Response as AxumResponse},
@@ -71,17 +71,89 @@ async fn set_sentry_transaction_name_from_axum_route(
     next.run(request).await
 }
 
+/// picked up by the Fastly access logs.
+/// See `simpleinfra` -> `fastly-compute-docs-rs`
+const X_DOCSRS_ROUTE: HeaderName = HeaderName::from_static("x-docsrs-route");
+
+async fn set_route_header(request: AxumRequest, next: Next) -> AxumResponse {
+    let route = request
+        .extensions()
+        .get::<MatchedPath>()
+        .and_then(|path| HeaderValue::from_str(path.as_str()).ok());
+
+    let mut response = next.run(request).await;
+    if let Some(route) = route {
+        response.headers_mut().insert(X_DOCSRS_ROUTE, route);
+    }
+    response
+}
+
 fn apply_middleware(router: AxumRouter<AppState>, state: AppState) -> AxumRouter {
     let config = state.config();
     router
         .layer(
             ServiceBuilder::new()
-                .layer(TraceLayer::new_for_http())
+                .layer(
+                    TraceLayer::new_for_http()
+                        .make_span_with(|request: &AxumRequest| {
+                            let route = request
+                                .extensions()
+                                .get::<MatchedPath>()
+                                .map(|path| path.as_str());
+                            let name = match route {
+                                Some(route) => format!("{} {route}", request.method()),
+                                None => request.method().to_string(),
+                            };
+                            // The web listener serves HTTP behind a TLS-terminating proxy.
+                            // Forwarded values are diagnostic metadata, not authorization inputs.
+                            let scheme = request
+                                .headers()
+                                .get("x-forwarded-proto")
+                                .and_then(|value| value.to_str().ok())
+                                .filter(|value| matches!(*value, "http" | "https"))
+                                .or_else(|| request.uri().scheme_str())
+                                .unwrap_or("http");
+                            // Set by our Fastly service, also logged there as `request_id`.
+                            let request_id = request
+                                .headers()
+                                .get("x-request-id")
+                                .and_then(|value| value.to_str().ok());
+                            // Root span: an incoming `traceparent` header is intentionally
+                            // ignored, so every request starts a new trace.
+                            tracing::info_span!(parent: None, "http.request",
+                                otel.name = name,
+                                otel.kind = "server",
+                                http.request.method = %request.method(),
+                                http.route = route,
+                                http.response.status_code = tracing::field::Empty,
+                                url.path = %request.uri().path(),
+                                url.scheme = scheme,
+                                request_id = request_id,
+                                error.type = tracing::field::Empty,
+                                otel.status_code = tracing::field::Empty,
+                            )
+                        })
+                        .on_response(
+                            |response: &AxumResponse,
+                             _latency: std::time::Duration,
+                             span: &tracing::Span| {
+                                span.record(
+                                    "http.response.status_code",
+                                    i64::from(response.status().as_u16()),
+                                );
+                                if response.status().is_server_error() {
+                                    span.record("otel.status_code", "ERROR");
+                                    span.record("error.type", response.status().as_str());
+                                }
+                            },
+                        ),
+                )
                 .layer(sentry_tower::NewSentryLayer::new_from_top())
                 .layer(sentry_tower::SentryHttpLayer::new().enable_transaction())
                 .layer(middleware::from_fn(
                     set_sentry_transaction_name_from_axum_route,
                 ))
+                .layer(middleware::from_fn(set_route_header))
                 .layer(CatchPanicLayer::new())
                 .layer(option_layer(
                     config
@@ -248,6 +320,22 @@ mod tests {
             assert!(web.get("/").await?.status().is_success());
             Ok(())
         });
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn test_route_header() -> Result<()> {
+        let env = TestEnvironment::new().await?;
+        let web = env.web_app().await;
+
+        let response = web.get("/about").await?;
+        assert_eq!(response.headers().get(X_DOCSRS_ROUTE).unwrap(), "/about");
+
+        let response = web.get("/some/unknown/path/").await?;
+        assert_eq!(
+            response.headers().get(X_DOCSRS_ROUTE).unwrap(),
+            "/{name}/{version}/{target}/"
+        );
+        Ok(())
     }
 
     #[tokio::test(flavor = "multi_thread")]
