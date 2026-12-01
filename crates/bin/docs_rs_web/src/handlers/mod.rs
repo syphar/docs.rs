@@ -184,6 +184,8 @@ pub async fn run_web_server(
 ) -> Result<(), Error> {
     let template_data = Arc::new(TemplateData::new(config.render_threads)?);
 
+    crate::cache_invalidation::spawn_crate_warnings_purgers(&context);
+
     let axum_addr = addr.unwrap_or(DEFAULT_BIND);
 
     let app = build_axum_app(config, context, template_data)

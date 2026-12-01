@@ -52,6 +52,8 @@ pub fn advisory(
 
 /// create & open a separate rustsec database with the given advisories.
 ///
+/// Advisories go into the collection set in `metadata.collection`, default `crates`.
+///
 /// `rustsec::Database` loads everything into memory when it opens the DB,
 /// so it's ok that we write to a `tempdir` here, which will be cleaned up
 /// at the end of this method.
@@ -61,9 +63,15 @@ pub fn database(
     let directory = tempfile::tempdir()?;
     fs::create_dir(directory.path().join("crates"))?;
     for mut advisory in advisories {
+        // rustsec derives the collection from the directory when loading.
+        let collection = advisory
+            .metadata
+            .collection
+            .take()
+            .unwrap_or(rustsec::Collection::Crates);
         let package_dir = directory
             .path()
-            .join("crates")
+            .join(collection.as_str())
             .join(advisory.metadata.package.as_str());
         fs::create_dir_all(&package_dir)?;
 

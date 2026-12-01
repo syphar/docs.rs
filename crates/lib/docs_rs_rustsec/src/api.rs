@@ -4,9 +4,12 @@ use arc_swap::ArcSwapOption;
 use docs_rs_types::{KrateName, Version};
 use docs_rs_utils::spawn_blocking;
 use rustsec::advisory::Informational;
-use std::{path::PathBuf, sync::Arc, time::Duration};
-use tokio::task::JoinHandle;
+use std::{collections::HashSet, path::PathBuf, sync::Arc, time::Duration};
+use tokio::{sync::broadcast, task::JoinHandle};
 use tracing::{error, info, instrument, warn};
+
+/// Refreshes happen hourly, so the receiver will practically never lag behind.
+const CHANGES_CAPACITY: usize = 16;
 
 fn crate_query(name: &KrateName) -> rustsec::database::Query {
     rustsec::database::Query::new()
@@ -52,6 +55,42 @@ impl RustsecDatabase {
 
 type DatabasePtr = Arc<ArcSwapOption<rustsec::Database>>;
 
+/// Crates with any added, removed or changed advisory between two database snapshots.
+fn changed_crates(old: &rustsec::Database, new: &rustsec::Database) -> HashSet<KrateName> {
+    /// Advisories in `database` without an identical one in `other`.
+    fn differing<'a>(
+        database: &'a rustsec::Database,
+        other: &'a rustsec::Database,
+    ) -> impl Iterator<Item = &'a rustsec::Advisory> {
+        database
+            .iter()
+            .filter(|advisory| other.get(advisory.id()) != Some(*advisory))
+    }
+
+    // both directions, so removed advisories, or ones moved to another package,
+    // also refresh the old crate.
+    differing(old, new)
+        .chain(differing(new, old))
+        .filter(|advisory| advisory.metadata.collection == Some(rustsec::Collection::Crates))
+        .filter_map(|advisory| advisory.metadata.package.as_str().parse().ok())
+        .collect()
+}
+
+/// Swap in a new database and report which crates changed.
+fn publish(
+    database: &DatabasePtr,
+    changes: &broadcast::Sender<Arc<HashSet<KrateName>>>,
+    loaded: Arc<rustsec::Database>,
+) {
+    if let Some(old) = database.swap(Some(loaded.clone())) {
+        let changed = changed_crates(&old, &loaded);
+        if !changed.is_empty() {
+            // fails only without receivers, then nobody is interested.
+            let _ = changes.send(Arc::new(changed));
+        }
+    }
+}
+
 /// global rustsec client.
 ///
 /// Manages our local copy of the advisory-db git repo,
@@ -59,12 +98,14 @@ type DatabasePtr = Arc<ArcSwapOption<rustsec::Database>>;
 #[derive(Debug)]
 pub struct RustsecClient {
     database: DatabasePtr,
+    changes: broadcast::Sender<Arc<HashSet<KrateName>>>,
     background_task: Option<JoinHandle<()>>,
 }
 
 impl RustsecClient {
     pub async fn from_config(config: &Config) -> Result<Self> {
         let database = Arc::new(ArcSwapOption::empty());
+        let (changes, _) = broadcast::channel(CHANGES_CAPACITY);
 
         // we first try to open an existing local database at the configured location.
         // (either custom folder, or the rustsec standard folder).
@@ -84,7 +125,7 @@ impl RustsecClient {
                     entries = loaded.iter().count(),
                     "loaded existing RustSec advisory database"
                 );
-                database.store(Some(Arc::new(loaded)));
+                publish(&database, &changes, Arc::new(loaded));
             }
             Err(error) => {
                 warn!(
@@ -97,12 +138,13 @@ impl RustsecClient {
 
         let background_task = tokio::spawn({
             let database = database.clone();
+            let changes = changes.clone();
             let path = config.advisory_db.clone();
             let refresh_frequency: Duration = config.refresh_frequency.into();
 
             async move {
                 loop {
-                    if let Err(err) = Self::refresh(path.clone(), &database).await {
+                    if let Err(err) = Self::refresh(path.clone(), &database, &changes).await {
                         error!(?err, "failed to load RustSec database");
                     }
 
@@ -113,6 +155,7 @@ impl RustsecClient {
 
         Ok(Self {
             database,
+            changes,
             background_task: Some(background_task),
         })
     }
@@ -128,12 +171,17 @@ impl RustsecClient {
 
         Self {
             database: pointer,
+            changes: broadcast::channel(CHANGES_CAPACITY).0,
             background_task: None,
         }
     }
 
     #[instrument(skip_all, fields(path = %path.display()))]
-    async fn refresh(path: PathBuf, database: &DatabasePtr) -> Result<()> {
+    async fn refresh(
+        path: PathBuf,
+        database: &DatabasePtr,
+        changes: &broadcast::Sender<Arc<HashSet<KrateName>>>,
+    ) -> Result<()> {
         info!("refreshing rustsec advisory database");
         let loaded = spawn_blocking(move || {
             let repo = rustsec::Repository::fetch(
@@ -148,13 +196,20 @@ impl RustsecClient {
         })
         .await?;
         info!(entries = loaded.iter().count(), "...done");
-        database.store(Some(Arc::new(loaded)));
+        publish(database, changes, Arc::new(loaded));
         Ok(())
     }
 
     /// gives you the database for queries, if it's already loaded.
     pub fn database(&self) -> Option<RustsecDatabase> {
         self.database.load().clone().map(RustsecDatabase)
+    }
+
+    /// Receive the crates whose advisories changed in a refresh.
+    ///
+    /// Only reports changes after this call.
+    pub fn subscribe(&self) -> broadcast::Receiver<Arc<HashSet<KrateName>>> {
+        self.changes.subscribe()
     }
 }
 
@@ -285,6 +340,91 @@ mod tests {
         assert_eq!(
             database.find_unmaintained(&OWNED_ALLOC, &V1).unwrap().id(),
             first.id()
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn changed_crates_reports_added_removed_and_changed_advisories() -> Result<()> {
+        const ADDED: KrateName = KrateName::from_static("added");
+        const REMOVED: KrateName = KrateName::from_static("removed");
+        const WITHDRAWN: KrateName = KrateName::from_static("withdrawn");
+
+        let unchanged = advisory(&DUMMY).build();
+        let removed = advisory(&REMOVED).build();
+        let withdrawn = advisory(&WITHDRAWN)
+            .id("RUSTSEC-2026-0400")
+            .informational(Informational::Unmaintained)
+            .build();
+
+        let old = database([unchanged.clone(), removed, withdrawn])?;
+        let new = database([
+            unchanged,
+            advisory(&ADDED).build(),
+            advisory(&WITHDRAWN)
+                .id("RUSTSEC-2026-0400")
+                .informational(Informational::Unmaintained)
+                .withdrawn("2026-09-24")
+                .build(),
+        ])?;
+
+        assert_eq!(
+            changed_crates(&old.0, &new.0),
+            HashSet::from([ADDED, REMOVED, WITHDRAWN])
+        );
+        assert!(changed_crates(&new.0, &new.0).is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn changed_crates_reports_both_crates_when_advisory_moves() -> Result<()> {
+        const ID: &str = "RUSTSEC-2026-0401";
+
+        let old = database([advisory(&DUMMY).id(ID).build()])?;
+        let new = database([advisory(&OWNED_ALLOC).id(ID).build()])?;
+
+        assert_eq!(
+            changed_crates(&old.0, &new.0),
+            HashSet::from([DUMMY, OWNED_ALLOC])
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn changed_crates_ignores_rust_collection() -> Result<()> {
+        let mut toolchain_advisory = advisory(&DUMMY).build();
+        toolchain_advisory.metadata.collection = Some(rustsec::Collection::Rust);
+
+        let old = database([])?;
+        let new = database([toolchain_advisory])?;
+
+        assert_eq!(new.0.iter().count(), 1, "advisory was loaded");
+        assert!(changed_crates(&old.0, &new.0).is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn publish_reports_changes_after_first_load() -> Result<()> {
+        let pointer: DatabasePtr = Arc::new(ArcSwapOption::empty());
+        let (changes, mut receiver) = broadcast::channel(CHANGES_CAPACITY);
+
+        let first = database([advisory(&DUMMY).build()])?;
+        publish(&pointer, &changes, first.0.clone());
+        // the first load has nothing to compare against.
+        assert!(receiver.try_recv().is_err());
+
+        // same content again: nothing to report
+        publish(&pointer, &changes, first.0);
+        assert!(receiver.try_recv().is_err());
+
+        publish(
+            &pointer,
+            &changes,
+            database([advisory(&OWNED_ALLOC).build()])?.0,
+        );
+        assert_eq!(
+            receiver.try_recv()?,
+            Arc::new(HashSet::from([DUMMY, OWNED_ALLOC]))
         );
         Ok(())
     }

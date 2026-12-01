@@ -16,6 +16,7 @@ pub async fn build_context() -> Result<Arc<Context>> {
             .await?
             .with_registry_api()
             .await?
+            .with_maybe_cdn()?
             .with_std_replacements()
             .await?
             .with_rustsec()

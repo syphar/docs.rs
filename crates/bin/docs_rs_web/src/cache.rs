@@ -6,6 +6,7 @@ use axum::{
 };
 use axum_extra::headers::HeaderMapExt as _;
 use docs_rs_headers::{SURROGATE_CONTROL, SURROGATE_KEY, SurrogateKey, SurrogateKeys};
+use docs_rs_types::KrateName;
 use http::{
     HeaderMap, HeaderValue, StatusCode,
     header::{CACHE_CONTROL, ETAG},
@@ -20,6 +21,23 @@ pub const SURROGATE_KEY_ALL: SurrogateKey = SurrogateKey::from_static("all");
 /// A surrogate key that we apply to content that is static and should be
 /// invalidated everything we deploy a new version of docs.rs.
 pub const SURROGATE_KEY_DOCSRS_STATIC: SurrogateKey = SurrogateKey::from_static("docs-rs-static");
+
+/// A surrogate key attached to all crate-warning responses, so we can purge them
+/// when we don't know which crates changed.
+/// Must not start with `crate-`, which is used for crate-specific keys.
+pub const SURROGATE_KEY_ALL_CRATE_WARNINGS: SurrogateKey =
+    SurrogateKey::from_static("docs-rs-crate-warnings");
+
+/// Surrogate key for the crate warnings of a single crate.
+///
+/// Separate from the crate key, so builds don't purge the warnings,
+/// and changed warnings don't purge the whole crate.
+/// Must not start with `crate-`, or it could be the crate key of another crate.
+pub(crate) fn crate_warnings_surrogate_key(name: &KrateName) -> SurrogateKey {
+    format!("docs-rs-crate-warnings-{name}")
+        .parse()
+        .expect("crate names only contain valid surrogate key characters")
+}
 
 /// cache policy for static assets like rustdoc files or build assets.
 pub const STATIC_ASSET_CACHE_POLICY: CachePolicy = CachePolicy::ForeverInCdnAndBrowser;
@@ -283,6 +301,17 @@ mod tests {
     use http::Request;
     use test_case::{test_case, test_matrix};
     use tower::ServiceExt as _;
+
+    #[test]
+    fn crate_warnings_key_is_not_a_crate_key() {
+        let foo = KrateName::from_static("foo");
+        let warnings_foo = KrateName::from_static("warnings-foo");
+
+        let key = crate_warnings_surrogate_key(&foo);
+        assert_eq!(key, SurrogateKey::from_static("docs-rs-crate-warnings-foo"));
+        assert_ne!(key, SurrogateKey::from(warnings_foo));
+        assert!(!key.to_str().unwrap().starts_with("crate-"));
+    }
 
     fn validate_cache_control(value: &HeaderValue) -> Result<()> {
         assert!(!value.as_bytes().is_empty());

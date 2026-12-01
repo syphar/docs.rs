@@ -1,5 +1,5 @@
 use crate::{
-    cache::CachePolicy,
+    cache::{CachePolicy, SURROGATE_KEY_ALL_CRATE_WARNINGS, crate_warnings_surrogate_key},
     error::AxumResult,
     extractors::{DbConnection, Path},
     impl_axum_webpage,
@@ -16,6 +16,7 @@ use axum::{
 };
 use docs_rs_build_queue::AsyncBuildQueue;
 use docs_rs_database::service_config::{Abnormality, Alert};
+use docs_rs_headers::SurrogateKeys;
 use docs_rs_std_replacements::ReplacementDetails;
 use docs_rs_types::{KrateName, Version};
 use std::sync::Arc;
@@ -89,11 +90,12 @@ pub(crate) async fn crate_warnings(
     State(state): State<AppState>,
     Path((name, version)): Path<(KrateName, Version)>,
 ) -> AxumResult<impl IntoResponse> {
-    // default cache policy for this endpoint.
-    // Should be used:
-    // - when we have results
-    // - when we don't have results for that crate, but the database was loaded.
-    let mut cache_policy = CachePolicy::LongerInCdnAndBrowser;
+    // default cache policy for this endpoint, when both databases are loaded.
+    // Purged by `cache_invalidation` when the data for the crate changes.
+    let mut cache_policy = CachePolicy::ForeverInCdn(SurrogateKeys::from_iter_until_full([
+        crate_warnings_surrogate_key(&name),
+        SURROGATE_KEY_ALL_CRATE_WARNINGS,
+    ]));
 
     let unmaintained = if let Some(database) = state.rustsec()?.database() {
         database
@@ -144,7 +146,7 @@ pub(crate) async fn alerts(mut conn: DbConnection) -> AxumResult<impl IntoRespon
 #[cfg(test)]
 mod tests {
     use crate::{
-        cache::CachePolicy,
+        cache::{CachePolicy, SURROGATE_KEY_ALL_CRATE_WARNINGS, crate_warnings_surrogate_key},
         testing::{
             AxumResponseTestExt, AxumRouterTestExt, TestEnvironment, TestEnvironmentExt as _,
         },
@@ -152,6 +154,7 @@ mod tests {
     use anyhow::Result;
     use docs_rs_config::AppConfig as _;
     use docs_rs_database::service_config::{Abnormality, Alert, ConfigName, set_config};
+    use docs_rs_headers::SurrogateKeys;
     use docs_rs_rustsec::{RustsecClient, testing};
     use docs_rs_std_replacements::testing::{StdReplacementMockServer, std_replacement};
     use docs_rs_types::{KrateName, testing::V1};
@@ -185,14 +188,21 @@ mod tests {
             .build()
             .await?;
 
-        let html = env
+        let response = env
             .web_app()
             .await
             .assert_success("/-/partial/crate-warnings/owned-alloc/1.0.0/")
-            .await?
-            .text()
             .await?;
 
+        response.assert_cache_control(
+            CachePolicy::ForeverInCdn(SurrogateKeys::from_iter_until_full([
+                crate_warnings_surrogate_key(&OWNED_ALLOC),
+                SURROGATE_KEY_ALL_CRATE_WARNINGS,
+            ])),
+            env.config(),
+        );
+
+        let html = response.text().await?;
         let page = kuchikiki::parse_html().one(format!("<ul>{html}</ul>"));
         let labels: Vec<_> = page
             .select("ul > li.crate-warning > a.warn")

@@ -8,6 +8,7 @@
 #[cfg(feature = "testing")]
 pub mod bench;
 mod cache;
+mod cache_invalidation;
 mod config;
 mod context;
 mod error;
