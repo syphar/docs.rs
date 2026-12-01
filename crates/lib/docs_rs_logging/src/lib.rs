@@ -1,4 +1,5 @@
 mod config;
+mod datadog;
 pub mod log_format;
 #[cfg(feature = "testing")]
 pub mod testing;
@@ -48,7 +49,12 @@ pub async fn init_with_config(
         LogFormat::Full => tracing_subscriber::fmt::layer().boxed(),
         LogFormat::Compact => tracing_subscriber::fmt::layer().compact().boxed(),
         LogFormat::Pretty => tracing_subscriber::fmt::layer().pretty().boxed(),
-        LogFormat::Json => tracing_subscriber::fmt::layer().json().boxed(),
+        LogFormat::Json => tracing_subscriber::fmt::layer()
+            .json()
+            .event_format(datadog::DatadogJson(
+                tracing_subscriber::fmt::format().json(),
+            ))
+            .boxed(),
     };
 
     let trace_guard = docs_rs_opentelemetry::get_tracer_provider(opentelemetry_config).await?;
@@ -56,6 +62,7 @@ pub async fn init_with_config(
         tracing_opentelemetry::layer()
             .with_tracer(guard.provider().tracer("docs_rs"))
             .with_filter(LevelFilter::INFO)
+            .and_then(datadog::ExceptionLayer)
     });
 
     let tracing_registry = tracing_subscriber::registry()

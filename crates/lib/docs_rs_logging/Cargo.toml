@@ -21,6 +21,8 @@ tracing-subscriber = { version = "0.3.20", default-features = false, features = 
 
 [dev-dependencies]
 docs_rs_config = { path = "../docs_rs_config", features = ["testing"] }
+opentelemetry_sdk = { workspace = true, features = ["testing"] }
+serde_json = { workspace = true }
 
 [lints]
 workspace = true
