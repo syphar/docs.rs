@@ -158,21 +158,25 @@ impl RustwideBuilder {
 
     fn publish_essential_files_if_needed(&mut self, toolchain_updated: bool) -> Result<()> {
         let rustc_version = self.environment.rustc_version()?;
-        let published_version = self.runtime.block_on(async {
+        let published = self.runtime.block_on(async {
             let mut conn = self.db.get_async().await?;
-            get_config::<String>(&mut conn, ConfigName::RustcVersion).await
+            sqlx::query_scalar!(
+                r#"SELECT EXISTS(SELECT 1 FROM essential_files WHERE rustc_version = $1) AS "exists!""#,
+                rustc_version as _,
+            )
+            .fetch_one(&mut *conn)
+            .await
+            .map_err(Error::from)
         })?;
 
         // A toolchain update can succeed while publishing its essential files fails.
-        // The next check then reports no update, so also compare against the version
-        // recorded only after successful publication. This retries failed uploads
-        // across maintenance passes and restarts, and handles first publication.
-        if toolchain_updated || published_version.as_ref() != Some(&rustc_version) {
+        // The next check then reports no update, so also check whether this version was
+        // recorded, which only happens after successful publication. Keyed by version
+        // (not builder), so builders on different toolchains don't trigger each other.
+        if toolchain_updated || !published {
             debug!(
                 toolchain_updated,
-                ?published_version,
-                rustc_version,
-                "publishing essential files"
+                published, %rustc_version, "publishing essential files"
             );
             self.add_essential_files()
                 .context("adding essential files after toolchain maintenance")?;
@@ -203,6 +207,14 @@ impl RustwideBuilder {
                 .await?;
 
             let mut conn = self.db.get_async().await?;
+            sqlx::query!(
+                "INSERT INTO essential_files (rustc_version) VALUES ($1)
+                 ON CONFLICT (rustc_version) DO UPDATE SET published_at = NOW()",
+                rustc_version as _,
+            )
+            .execute(&mut *conn)
+            .await?;
+            // only shown on the about page; last writer wins with several builders
             set_config(&mut conn, ConfigName::RustcVersion, &rustc_version).await
         })?;
         Ok(())
@@ -670,7 +682,9 @@ fn copy_target_docs(result: &TargetBuildResult, destination: &Path) -> Result<()
         destination = %destination.display(),
         "copying documentation"
     );
-    Ok(copy_dir_all(source, destination, |_| {})?)
+    // Only the outermost context ends up in the public build error, and the copy
+    // error contains host paths.
+    copy_dir_all(source, destination, |_| {}).context("couldn't copy documentation for publication")
 }
 
 #[cfg(test)]
@@ -698,9 +712,11 @@ mod tests {
         source_file: Option<&str>,
         source: &str,
     ) -> Result<()> {
-        mock_package_with_manifest(env, name, version, source_file, source, "", true)
+        mock_package_with_manifest(env, name, version, source_file, source, "", true, &[])
     }
 
+    /// `extra_files` are added to the crate as `(path relative to the crate root, content)`.
+    #[allow(clippy::too_many_arguments)]
     fn mock_package_with_manifest(
         env: &TestEnvironment,
         name: &KrateName,
@@ -709,6 +725,7 @@ mod tests {
         source: &str,
         manifest: &str,
         index: bool,
+        extra_files: &[(&str, &str)],
     ) -> Result<()> {
         let root = tempfile::tempdir()?;
         if let Some(source_file) = source_file {
@@ -720,6 +737,11 @@ mod tests {
             )?;
             fs::create_dir(root.path().join("src"))?;
             fs::write(root.path().join("src").join(source_file), source)?;
+        }
+        for (path, content) in extra_files {
+            let path = root.path().join(path);
+            fs::create_dir_all(path.parent().expect("always has a parent"))?;
+            fs::write(path, content)?;
         }
         let archive =
             docs_rs_crate_archive::testing::create_source_tarball(name, version, root.path())?;
@@ -1068,7 +1090,7 @@ mod tests {
             finish_build(
                 &mut *conn,
                 build_id,
-                "some-version",
+                &"rustc 1.84.0-nightly (e7c0d2750 2024-10-15)".parse()?,
                 "other-version",
                 BuildStatus::Success,
                 None,
@@ -1196,6 +1218,7 @@ mod tests {
             "pub fn example() {}",
             "[dependencies]\nmissing-dependency = { path = \"missing\" }\n",
             false,
+            &[],
         )?;
 
         let mut builder = env.build_builder()?;

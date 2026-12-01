@@ -29,6 +29,7 @@ pub fn advisory(
     #[builder(default = next_advisory_id())] id: String,
     informational: Option<Informational>,
     patched: Option<VersionReq>,
+    unaffected: Option<VersionReq>,
     withdrawn: Option<String>,
 ) -> rustsec::Advisory {
     serde_json::from_value(serde_json::json!({
@@ -43,6 +44,7 @@ pub fn advisory(
         },
         "versions": {
             "patched": patched.into_iter().collect::<Vec<_>>(),
+            "unaffected": unaffected.into_iter().collect::<Vec<_>>(),
         },
     }))
     .expect("valid test advisory")
@@ -87,5 +89,14 @@ pub fn client(advisories: impl IntoIterator<Item = rustsec::Advisory>) -> Result
 pub fn unmaintained(package: &KrateName) -> rustsec::Advisory {
     advisory(package)
         .informational(Informational::Unmaintained)
+        .build()
+}
+
+/// create a dummy unmaintained advisory that does not affect the versions in
+/// the `unaffected` range, e.g. `">= 1.0.0"`.
+pub fn unmaintained_unaffected(package: &KrateName, unaffected: &str) -> rustsec::Advisory {
+    advisory(package)
+        .informational(Informational::Unmaintained)
+        .unaffected(VersionReq::parse(unaffected).unwrap())
         .build()
 }

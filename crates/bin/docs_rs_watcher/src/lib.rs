@@ -6,6 +6,7 @@ pub mod index_watcher;
 mod metrics;
 mod rebuilds;
 mod service_metrics;
+mod statistics;
 #[cfg(test)]
 mod testing;
 
@@ -27,8 +28,7 @@ use tokio::time::{self, Instant};
 use tracing::{debug, error, info, trace};
 
 /// Run the registry watcher
-/// NOTE: this should only be run once, otherwise crates would be added
-/// to the queue multiple times.
+/// Registry polling and consistency checks share a database lock.
 pub async fn watch_registry(config: &Config, context: &Context) -> Result<()> {
     let mut last_gc = Instant::now();
 
@@ -40,15 +40,21 @@ pub async fn watch_registry(config: &Config, context: &Context) -> Result<()> {
             debug!("Queue is locked, skipping checking new crates");
         } else {
             debug!("Checking new crates");
-            let index = Index::from_config(config).await?;
+            let mut conn = context.pool()?.get_async().await?;
+            let mut index = Index::from_config(config, &mut conn).await?;
 
-            let added = get_new_crates(context, &index, config, &metrics).await?;
+            let (added, new_reference) =
+                get_new_crates(context, &mut index, config, &metrics).await?;
             debug!("{} crates added to queue", added);
 
             if last_gc.elapsed() >= *config.registry_gc_interval {
+                debug!("running `git gc`");
+
                 index.run_git_gc().await;
                 last_gc = Instant::now();
             }
+            index.set_last_seen_reference(new_reference).await?;
+            index.commit().await?;
         }
 
         Ok(())
@@ -81,6 +87,24 @@ pub async fn start_background_service_metric_collector(context: &Context) -> Res
             }
         },
     );
+    Ok(())
+}
+
+pub async fn start_background_statistics_collector(
+    config: Arc<Config>,
+    context: &Context,
+) -> Result<()> {
+    let pool = context.pool()?.clone();
+
+    start_async_cron("statistics collector", Duration::from_mins(5), move || {
+        let pool = pool.clone();
+        let config = config.clone();
+        async move {
+            let mut conn = pool.get_async().await?;
+            statistics::gather_documentation_statistics(&mut conn, &config).await
+        }
+    });
+
     Ok(())
 }
 

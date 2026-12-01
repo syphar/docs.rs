@@ -1,10 +1,8 @@
-mod backfill_file_counts;
 mod rebuilds;
 #[cfg(test)]
 pub(crate) mod testing;
 
 use anyhow::{Context as _, Result, bail};
-use backfill_file_counts::backfill_file_counts;
 use chrono::{NaiveDate, Utc};
 use clap::{Parser, Subcommand};
 use docs_rs_build_limits::{Overrides, blacklist};
@@ -28,7 +26,9 @@ use std::iter;
 
 #[tokio::main]
 async fn main() -> Result<()> {
-    let _guard = docs_rs_logging::init_from_environment().context("error initializing logging")?;
+    let _guard = docs_rs_logging::init_from_environment()
+        .await
+        .context("error initializing logging")?;
 
     if let Err(err) = CommandLine::parse().handle_args().await {
         eprintln!("error running admin CLI: {:?}", err);
@@ -74,7 +74,8 @@ impl CommandLine {
         let ctx = Context::builder()
             .with_runtime()
             .await?
-            .with_meter_provider()?
+            .with_meter_provider()
+            .await?
             .with_pool()
             .await?
             .with_storage()
@@ -99,6 +100,12 @@ impl CommandLine {
 
 #[derive(Debug, Clone, PartialEq, Eq, Subcommand)]
 enum QueueSubcommand {
+    /// Pause registry polling for new crates
+    Lock,
+
+    /// Resume registry polling for new crates
+    Unlock,
+
     /// Add a crate to the build queue
     Add {
         /// Name of crate to build
@@ -145,6 +152,17 @@ enum QueueSubcommand {
 impl QueueSubcommand {
     async fn handle_args(self, ctx: Context) -> Result<()> {
         match self {
+            Self::Lock => ctx
+                .build_queue()?
+                .lock()
+                .await
+                .context("Failed to lock queue")?,
+            Self::Unlock => ctx
+                .build_queue()?
+                .unlock()
+                .await
+                .context("Failed to unlock queue")?,
+
             Self::Add {
                 crate_name,
                 crate_version,
@@ -320,10 +338,10 @@ enum BuildSubcommand {
         toolchain_name: String,
     },
 
-    /// Locks the daemon, preventing it from building new crates
+    /// Prevent builders from starting new builds
     Lock,
 
-    /// Unlocks the daemon to continue building new crates
+    /// Allow builders to start new builds
     Unlock,
 }
 
@@ -341,12 +359,16 @@ impl BuildSubcommand {
                     .context("failed to set toolchain in database")?;
             }
 
-            Self::Lock => ctx.build_queue()?.lock().await.context("Failed to lock")?,
+            Self::Lock => ctx
+                .build_queue()?
+                .lock_builds()
+                .await
+                .context("Failed to lock builds")?,
             Self::Unlock => ctx
                 .build_queue()?
-                .unlock()
+                .unlock_builds()
                 .await
-                .context("Failed to unlock")?,
+                .context("Failed to unlock builds")?,
         }
 
         Ok(())
@@ -382,9 +404,6 @@ enum DatabaseSubcommand {
 
     /// Backfill GitHub/GitLab stats for crates.
     BackfillRepositoryStats,
-
-    /// Backfill source and documentation file counts from archive indexes.
-    BackfillFileCounts,
 
     /// Updates info for a crate from the registry's API
     UpdateCrateRegistryFields {
@@ -455,10 +474,6 @@ impl DatabaseSubcommand {
                 println!("rewrite crate count per repository...");
                 let mut conn = ctx.pool()?.get_async().await?;
                 workspaces::rewrite_repository_stats(&mut conn).await?;
-            }
-
-            Self::BackfillFileCounts => {
-                backfill_file_counts(&ctx).await?;
             }
 
             Self::UpdateCrateRegistryFields { name } => {

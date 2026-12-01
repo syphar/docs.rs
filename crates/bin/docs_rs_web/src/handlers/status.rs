@@ -17,7 +17,7 @@ use axum::{
 use docs_rs_build_queue::AsyncBuildQueue;
 use docs_rs_database::service_config::{Abnormality, Alert};
 use docs_rs_std_replacements::ReplacementDetails;
-use docs_rs_types::KrateName;
+use docs_rs_types::{KrateName, Version};
 use std::sync::Arc;
 
 #[derive(Debug, Clone, PartialEq, Template)]
@@ -87,7 +87,7 @@ impl_axum_webpage! {
 /// Render crate warnings for insertion into the documentation topbar.
 pub(crate) async fn crate_warnings(
     State(state): State<AppState>,
-    Path(name): Path<KrateName>,
+    Path((name, version)): Path<(KrateName, Version)>,
 ) -> AxumResult<impl IntoResponse> {
     // default cache policy for this endpoint.
     // Should be used:
@@ -97,7 +97,7 @@ pub(crate) async fn crate_warnings(
 
     let unmaintained = if let Some(database) = state.rustsec()?.database() {
         database
-            .find_unmaintained(&name)
+            .find_unmaintained(&name, &version)
             .map(|advisory| UnmaintainedWarning {
                 id: advisory.id().to_string(),
                 title: advisory.title().to_string(),
@@ -188,7 +188,7 @@ mod tests {
         let html = env
             .web_app()
             .await
-            .assert_success("/-/partial/crate-warnings/owned-alloc/")
+            .assert_success("/-/partial/crate-warnings/owned-alloc/1.0.0/")
             .await?
             .text()
             .await?;
@@ -213,6 +213,44 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread")]
+    async fn crate_warnings_unmaintained_depends_on_version() -> Result<()> {
+        let std_server = StdReplacementMockServer::new()
+            .await
+            .mock()
+            .status_code(StatusCode::NOT_FOUND)
+            .start()
+            .await;
+
+        let env = TestEnvironment::builder()
+            .std_replacements_config(std_server.config().build())
+            .rustsec(Arc::new(testing::client([
+                testing::unmaintained_unaffected(&OWNED_ALLOC, ">= 1.0.0"),
+            ])?))
+            .build()
+            .await?;
+
+        let html = env
+            .web_app()
+            .await
+            .assert_success("/-/partial/crate-warnings/owned-alloc/0.1.0/")
+            .await?
+            .text()
+            .await?;
+        assert!(html.contains("Unmaintained"));
+
+        let html = env
+            .web_app()
+            .await
+            .assert_success("/-/partial/crate-warnings/owned-alloc/1.0.0/")
+            .await?
+            .text()
+            .await?;
+        assert!(!html.contains("Unmaintained"));
+
+        Ok(())
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
     async fn crate_warnings_caches_replacement_404() -> Result<()> {
         let std_server = StdReplacementMockServer::new()
             .await
@@ -230,7 +268,7 @@ mod tests {
         let response = env
             .web_app()
             .await
-            .assert_success("/-/partial/crate-warnings/owned-alloc/")
+            .assert_success("/-/partial/crate-warnings/owned-alloc/1.0.0/")
             .await?;
 
         response.assert_cache_control(CachePolicy::ShortInCdnAndBrowser, env.config());
@@ -263,7 +301,7 @@ mod tests {
         let response = env
             .web_app()
             .await
-            .assert_success("/-/partial/crate-warnings/owned-alloc/")
+            .assert_success("/-/partial/crate-warnings/owned-alloc/1.0.0/")
             .await?;
 
         response.assert_cache_control(CachePolicy::ShortInCdnAndBrowser, env.config());
