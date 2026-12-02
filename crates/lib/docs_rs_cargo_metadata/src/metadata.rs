@@ -41,7 +41,7 @@ impl CargoMetadata {
 }
 
 #[derive(Debug, Deserialize, Clone)]
-pub struct FeatureDescription {
+struct FeatureDescription {
     #[serde(default)]
     enables: Vec<String>,
     doc: Option<String>,
@@ -60,8 +60,8 @@ pub struct Package {
     pub dependencies: Vec<Dependency>,
     pub targets: Vec<Target>,
     pub readme: Option<String>,
-    pub features: BTreeMap<String, Vec<String>>,
-    pub features_v2: Option<BTreeMap<String, FeatureDescription>>,
+    features: BTreeMap<String, Vec<String>>,
+    features_v2: Option<BTreeMap<String, FeatureDescription>>,
 }
 
 impl Package {
@@ -72,18 +72,18 @@ impl Package {
     }
 
     pub fn features(&self) -> Vec<Feature> {
-        match &self.features_v2 {
-            Some(features) => features
+        if let Some(features_v2) = &self.features_v2 {
+            features_v2
                 .iter()
                 .map(|(name, desc)| {
                     Feature::new(name.clone(), desc.enables.clone(), desc.doc.clone())
                 })
-                .collect(),
-            None => self
-                .features
+                .collect()
+        } else {
+            self.features
                 .iter()
                 .map(|(name, enables)| Feature::new(name.clone(), enables.clone(), None))
-                .collect(),
+                .collect()
         }
     }
 
