@@ -43,8 +43,8 @@ impl CargoMetadata {
 #[derive(Debug, Deserialize, Clone)]
 pub struct FeatureDescription {
     #[serde(default)]
-    enables: Vec<String>,
-    doc: Option<String>,
+    pub enables: Vec<String>,
+    pub doc: Option<String>,
 }
 
 #[derive(Debug, Deserialize, Clone)]
@@ -69,22 +69,6 @@ impl Package {
         self.targets
             .iter()
             .find(|target| target.crate_types.iter().any(|kind| kind != "bin"))
-    }
-
-    pub fn features(&self) -> Box<dyn Iterator<Item = (&str, &[String], Option<&str>)> + '_> {
-        if let Some(features) = &self.features_v2 {
-            Box::new(
-                features.iter().map(|(name, desc)| {
-                    (name.as_str(), desc.enables.as_slice(), desc.doc.as_deref())
-                }),
-            )
-        } else {
-            Box::new(
-                self.features
-                    .iter()
-                    .map(|(name, enables)| (name.as_str(), enables.as_slice(), None)),
-            )
-        }
     }
 
     pub fn is_library(&self) -> bool {
