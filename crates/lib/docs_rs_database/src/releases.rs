@@ -376,17 +376,7 @@ pub async fn initialize_build(
 
 /// Reads features and converts them to Vec<Feature> with default being first
 fn get_features(pkg: &MetadataPackage) -> Vec<Feature> {
-    let mut features: Vec<_> = match &pkg.features_v2 {
-        Some(features) => features
-            .iter()
-            .map(|(name, desc)| Feature::new(name.clone(), desc.enables.clone(), desc.doc.clone()))
-            .collect(),
-        None => pkg
-            .features
-            .iter()
-            .map(|(name, enables)| Feature::new(name.clone(), enables.clone(), None))
-            .collect(),
-    };
+    let mut features = pkg.features();
     // stable sort: moves `default` first, keeps the rest in name order
     features.sort_by_key(|feature| feature.name != "default");
     features

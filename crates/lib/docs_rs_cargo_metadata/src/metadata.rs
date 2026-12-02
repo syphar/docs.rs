@@ -1,5 +1,5 @@
 use anyhow::{Context, Result};
-use docs_rs_types::{Version, VersionReq};
+use docs_rs_types::{Feature, Version, VersionReq};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, path::Path, process, str};
 
@@ -43,8 +43,8 @@ impl CargoMetadata {
 #[derive(Debug, Deserialize, Clone)]
 pub struct FeatureDescription {
     #[serde(default)]
-    pub enables: Vec<String>,
-    pub doc: Option<String>,
+    enables: Vec<String>,
+    doc: Option<String>,
 }
 
 #[derive(Debug, Deserialize, Clone)]
@@ -69,6 +69,22 @@ impl Package {
         self.targets
             .iter()
             .find(|target| target.crate_types.iter().any(|kind| kind != "bin"))
+    }
+
+    pub fn features(&self) -> Vec<Feature> {
+        match &self.features_v2 {
+            Some(features) => features
+                .iter()
+                .map(|(name, desc)| {
+                    Feature::new(name.clone(), desc.enables.clone(), desc.doc.clone())
+                })
+                .collect(),
+            None => self
+                .features
+                .iter()
+                .map(|(name, enables)| Feature::new(name.clone(), enables.clone(), None))
+                .collect(),
+        }
     }
 
     pub fn is_library(&self) -> bool {
