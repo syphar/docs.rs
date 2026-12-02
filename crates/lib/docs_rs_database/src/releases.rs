@@ -376,16 +376,20 @@ pub async fn initialize_build(
 
 /// Reads features and converts them to Vec<Feature> with default being first
 fn get_features(pkg: &MetadataPackage) -> Vec<Feature> {
-    let mut features = Vec::with_capacity(pkg.features.len());
-    if let Some(subfeatures) = pkg.features.get("default") {
-        features.push(Feature::new("default".into(), subfeatures.clone()));
-    };
-    features.extend(
-        pkg.features
-            .iter()
-            .filter(|(name, _)| *name != "default")
-            .map(|(name, subfeatures)| Feature::new(name.clone(), subfeatures.clone())),
-    );
+    let mut features: Vec<_> = pkg
+        .features()
+        .map(|(name, enables, doc)| {
+            Feature::new(name.into(), enables.to_vec(), doc.map(ToString::to_string))
+        })
+        .collect();
+
+    if let Some(index) = features
+        .iter()
+        .position(|feature| feature.name == "default")
+    {
+        features[..=index].rotate_right(1);
+    }
+
     features
 }
 
@@ -597,6 +601,7 @@ mod test {
                 targets: Vec::new(),
                 readme: None,
                 features: BTreeMap::new(),
+                features_v2: None,
             },
             tempdir.path(),
             DEFAULT_TARGET,
@@ -1048,14 +1053,14 @@ mod test {
             [features]
             bar = []
         "#,
-        [Feature::new("bar".into(), vec![])]
+        [Feature::new("bar".into(), vec![], None)]
     )]
     #[test_case(
         r#"
             [dependencies]
             bar = { optional = true, path = "bar" }
         "#,
-        [Feature::new("bar".into(), vec!["dep:bar".into()])]
+        [Feature::new("bar".into(), vec!["dep:bar".into()], None)]
     )]
     #[test_case(
         r#"
@@ -1064,7 +1069,7 @@ mod test {
             [features]
             not-bar = ["dep:bar"]
         "#,
-        [Feature::new("not-bar".into(), vec!["dep:bar".into()])]
+        [Feature::new("not-bar".into(), vec!["dep:bar".into()], None)]
     )]
     fn test_get_features(extra: &str, expected: impl AsRef<[Feature]>) -> Result<()> {
         let dir = tempfile::tempdir()?;
@@ -1095,6 +1100,47 @@ mod test {
         let metadata = CargoMetadata::load_from_host_path(dir.path())?;
         let features = get_features(metadata.root());
         assert_eq!(features, expected.as_ref());
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_get_features_with_docs() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+
+        std::fs::create_dir(dir.path().join("src"))?;
+        std::fs::write(dir.path().join("src/lib.rs"), "")?;
+
+        let cargo_toml = r#"
+            cargo-features = ["feature-metadata"]
+
+            [package]
+            name = "foo"
+            version = "0.0.0"
+
+            [features]
+            a = []
+            b = []
+            c = { enables = ["a", "b"], doc = "some docs" }
+            default = ["a", "b"]
+        "#;
+
+        std::fs::write(dir.path().join("Cargo.toml"), cargo_toml)?;
+        let metadata = CargoMetadata::load_from_host_path(dir.path())?;
+        let features = get_features(metadata.root());
+        assert_eq!(
+            features,
+            vec![
+                Feature::new("default".into(), vec!["a".into(), "b".into()], None),
+                Feature::new("a".into(), vec![], None),
+                Feature::new("b".into(), vec![], None),
+                Feature::new(
+                    "c".into(),
+                    vec!["a".into(), "b".into()],
+                    Some("some docs".into())
+                )
+            ]
+        );
 
         Ok(())
     }
@@ -1299,6 +1345,7 @@ mod test {
                 targets: Vec::new(),
                 readme: None,
                 features: BTreeMap::new(),
+                features_v2: None,
             },
             tempdir.path(),
             DEFAULT_TARGET,

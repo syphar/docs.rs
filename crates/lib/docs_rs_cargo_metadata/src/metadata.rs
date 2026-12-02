@@ -12,7 +12,7 @@ impl CargoMetadata {
     pub fn load_from_host_path(source_dir: impl AsRef<Path>) -> Result<Self> {
         let source_dir = source_dir.as_ref();
         let res = process::Command::new("cargo")
-            .args(["metadata", "--format-version", "1"])
+            .args(["+nightly", "metadata", "--format-version", "1"])
             .current_dir(source_dir)
             .output()?;
         let status = res.status;
@@ -41,6 +41,13 @@ impl CargoMetadata {
 }
 
 #[derive(Debug, Deserialize, Clone)]
+pub struct FeatureDescription {
+    #[serde(default)]
+    enables: Vec<String>,
+    doc: Option<String>,
+}
+
+#[derive(Debug, Deserialize, Clone)]
 pub struct Package {
     pub id: String,
     pub name: String,
@@ -54,6 +61,7 @@ pub struct Package {
     pub targets: Vec<Target>,
     pub readme: Option<String>,
     pub features: BTreeMap<String, Vec<String>>,
+    pub features_v2: Option<BTreeMap<String, FeatureDescription>>,
 }
 
 impl Package {
@@ -61,6 +69,22 @@ impl Package {
         self.targets
             .iter()
             .find(|target| target.crate_types.iter().any(|kind| kind != "bin"))
+    }
+
+    pub fn features(&self) -> Box<dyn Iterator<Item = (&str, &[String], Option<&str>)> + '_> {
+        if let Some(features) = &self.features_v2 {
+            Box::new(
+                features.iter().map(|(name, desc)| {
+                    (name.as_str(), desc.enables.as_slice(), desc.doc.as_deref())
+                }),
+            )
+        } else {
+            Box::new(
+                self.features
+                    .iter()
+                    .map(|(name, enables)| (name.as_str(), enables.as_slice(), None)),
+            )
+        }
     }
 
     pub fn is_library(&self) -> bool {

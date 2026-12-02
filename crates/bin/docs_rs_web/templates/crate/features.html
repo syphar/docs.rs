@@ -49,17 +49,17 @@
             <div class="pure-u-1 pure-u-sm-17-24 pure-u-md-19-24 package-details" id="main">
                 <h1>{{ metadata.name }}</h1>
                 <div class="info">
-                    There is currently very little information to present on
-                    this page because Docs.rs has only limited support for
-                    extracting structured feature metadata from Cargo crates.
-                    This issue is tracked in
+                    Docs.rs has limited support for extracting structured feature metadata
+                    from Cargo crates. This is tracked in
                     <a href="https://rust-lang.github.io/rfcs/3416-feature-metadata.html">Rust RFC #3416</a>.
+                    Feature documentation is shown when provided by the crate's authors
+                    using Cargo's nightly-only
+                    <a href="https://doc.rust-lang.org/nightly/cargo/reference/unstable.html#feature-metadata">feature metadata support</a>.
                     Check this library's
                     <a href="{{ params.rustdoc_url() }}">main docs</a>,
                     <a href="{{ params.crate_details_url() }}">readme</a>, and
                     <a href="{{ params.clone().with_inner_path("Cargo.toml.orig").with_page_kind(PageKind::Source).source_url() }}">Cargo.toml</a>
-                    in case its authors have documentation for features
-                    available there instead.
+                    for additional documentation about its features.
                 </div>
                 {%- if let Some(features) = sorted_features -%}
                     {%- if features.is_empty() -%}
@@ -69,6 +69,11 @@
                         {%- for feature in features -%}
                             {%- let is_default = feature.name != "default" && is_default_feature(feature.name) -%}
                             <h3 id="{{ feature.name }}">{{ feature.name }}{%- if is_default  %} (default){%- endif -%}</h3>
+                            {%- if let Some(documentation) = feature.documentation -%}
+                                <div class="feature-documentation">
+                                    {{ crate::utils::markdown::render(documentation)|safe }}
+                                </div>
+                            {%- endif -%}
                             {%- if !feature.subfeatures.is_empty() -%}
                                 <ul class="pure-menu-list">
                                     {%- for (name, feature) in feature.subfeatures -%}

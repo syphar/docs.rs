@@ -1116,6 +1116,7 @@ mod tests {
                     targets: vec![],
                     readme: None,
                     features: BTreeMap::new(),
+                    features_v2: None,
                 },
                 Path::new("/unknown/"),
                 "x86_64-unknown-linux-gnu",

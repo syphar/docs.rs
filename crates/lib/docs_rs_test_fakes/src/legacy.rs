@@ -138,6 +138,7 @@ impl<'a> FakeRelease<'a> {
                 .iter()
                 .cloned()
                 .collect::<BTreeMap<String, Vec<String>>>(),
+                features_v2: None,
             },
             builds: None,
             source_files: Vec::new(),

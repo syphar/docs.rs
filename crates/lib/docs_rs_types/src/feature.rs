@@ -5,11 +5,16 @@ use serde::Serialize;
 pub struct Feature {
     pub name: String,
     pub subfeatures: Vec<String>,
+    pub documentation: Option<String>,
 }
 
 impl Feature {
-    pub fn new(name: String, subfeatures: Vec<String>) -> Self {
-        Feature { name, subfeatures }
+    pub fn new(name: String, subfeatures: Vec<String>, documentation: Option<String>) -> Self {
+        Feature {
+            name,
+            subfeatures,
+            documentation,
+        }
     }
 
     pub fn is_private(&self) -> bool {

@@ -23,6 +23,7 @@ const DEFAULT_NAME: &str = "default";
 #[derive(Debug, Clone)]
 struct Feature {
     name: String,
+    documentation: Option<String>,
     subfeatures: BTreeMap<String, SubFeature>,
 }
 
@@ -38,6 +39,7 @@ impl From<DbFeature> for Feature {
             .collect();
         Self {
             name: feature.name,
+            documentation: feature.documentation,
             subfeatures,
         }
     }
@@ -310,8 +312,8 @@ mod tests {
 
     #[test]
     fn test_feature_map_filters_private() {
-        let private1 = DbFeature::new("_private1".into(), vec!["feature1".into()]);
-        let feature2 = DbFeature::new("feature2".into(), Vec::new());
+        let private1 = DbFeature::new("_private1".into(), vec!["feature1".into()], None);
+        let feature2 = DbFeature::new("feature2".into(), Vec::new(), None);
 
         let (sorted_features, _) = get_sorted_features(vec![private1, feature2]);
 
@@ -321,14 +323,15 @@ mod tests {
 
     #[test]
     fn test_default_tree_structure_with_nested_default() {
-        let default = DbFeature::new(DEFAULT_NAME.into(), vec!["feature1".into()]);
-        let non_default = DbFeature::new("non-default".into(), Vec::new());
+        let default = DbFeature::new(DEFAULT_NAME.into(), vec!["feature1".into()], None);
+        let non_default = DbFeature::new("non-default".into(), Vec::new(), None);
         let feature1 = DbFeature::new(
             "feature1".into(),
             vec!["feature2".into(), "feature3".into()],
+            None,
         );
-        let feature2 = DbFeature::new("feature2".into(), Vec::new());
-        let feature3 = DbFeature::new("feature3".into(), Vec::new());
+        let feature2 = DbFeature::new("feature2".into(), Vec::new(), None);
+        let feature3 = DbFeature::new("feature3".into(), Vec::new(), None);
 
         let (sorted_features, default_features) =
             get_sorted_features(vec![default, non_default, feature3, feature2, feature1]);
@@ -349,9 +352,10 @@ mod tests {
         let feature1 = DbFeature::new(
             "feature1".into(),
             vec!["feature2".into(), "feature3".into()],
+            None,
         );
-        let feature2 = DbFeature::new("feature2".into(), Vec::new());
-        let feature3 = DbFeature::new("feature3".into(), Vec::new());
+        let feature2 = DbFeature::new("feature2".into(), Vec::new(), None);
+        let feature3 = DbFeature::new("feature3".into(), Vec::new(), None);
 
         let (sorted_features, default_features) =
             get_sorted_features(vec![feature3, feature2, feature1]);
@@ -366,8 +370,8 @@ mod tests {
 
     #[test]
     fn test_default_tree_structure_single_default() {
-        let default = DbFeature::new(DEFAULT_NAME.into(), Vec::new());
-        let non_default = DbFeature::new("non-default".into(), Vec::new());
+        let default = DbFeature::new(DEFAULT_NAME.into(), Vec::new(), None);
+        let non_default = DbFeature::new("non-default".into(), Vec::new(), None);
 
         let (sorted_features, default_features) = get_sorted_features(vec![default, non_default]);
 
@@ -384,9 +388,10 @@ mod tests {
         let feature1 = DbFeature::new(
             "feature1".into(),
             vec!["feature10".into(), "feature11".into()],
+            None,
         );
-        let feature2 = DbFeature::new("feature2".into(), vec!["feature20".into()]);
-        let feature3 = DbFeature::new("feature3".into(), Vec::new());
+        let feature2 = DbFeature::new("feature2".into(), vec!["feature20".into()], None);
+        let feature3 = DbFeature::new("feature3".into(), Vec::new(), None);
 
         let (sorted_features, default_features) =
             get_sorted_features(vec![feature3, feature2, feature1]);
