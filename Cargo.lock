@@ -2524,6 +2524,7 @@ dependencies = [
  "listenfd",
  "lol_html",
  "md5",
+ "memchr",
  "mime",
  "mockito",
  "num_cpus",

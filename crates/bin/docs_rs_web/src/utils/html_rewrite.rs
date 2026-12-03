@@ -14,7 +14,11 @@ use bytes::BytesMut;
 use docs_rs_types::ByteSize;
 use futures_util::{Stream, StreamExt as _};
 use lol_html::{element, errors::RewritingError};
-use std::{cell::RefCell, sync::Arc};
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+    sync::Arc,
+};
 use tokio::{io::AsyncRead, task::JoinHandle};
 use tokio_util::io::ReaderStream;
 use tracing::{Span, error, instrument};
@@ -75,6 +79,14 @@ where
                         let body_html = Body.render().unwrap();
                         let topbar_html = data.render().unwrap();
 
+                        // Everything we change is in front of the rustdoc body content, apart from
+                        // the closing `</body>`. So after the `<body>` start tag we stop feeding
+                        // lol_html (its selector matching costs on every tag) and pass the rest
+                        // through, with `BodyEndRewriter` handling the closing tag.
+                        let body_seen = Cell::new(false);
+                        // lol_html closed the body itself (`<body>` and `</body>` were in the same chunk).
+                        let body_closed = Rc::new(Cell::new(false));
+
                         // Before: <body> ... rustdoc content ... </body>
                         // After:
                         // ```html
@@ -107,6 +119,14 @@ where
                             rustdoc_body_class.before(&topbar_html, ContentType::Html);
                             // Finalize body with </body>
                             rustdoc_body_class.after("</body>", ContentType::Html);
+                            if let Some(handlers) = rustdoc_body_class.end_tag_handlers() {
+                                let body_closed = body_closed.clone();
+                                handlers.push(Box::new(move |_| {
+                                    body_closed.set(true);
+                                    Ok(())
+                                }));
+                            }
+                            body_seen.set(true);
 
                             Ok(())
                         };
@@ -160,16 +180,24 @@ where
                                 let _ = result_sender.blocking_send(buffer.split().freeze());
                             }
                         };
-                        let mut rewriter = HtmlRewriter::new(settings, |chunk: &[u8]| {
+                        let body_end = RefCell::new(BodyEndRewriter::default());
+                        let write_output = |chunk: &[u8]| {
                             let full = {
                                 let mut buffer = output_buffer.borrow_mut();
-                                buffer.extend_from_slice(chunk);
+                                if body_seen.get() {
+                                    body_end.borrow_mut().write(chunk, &mut buffer);
+                                } else {
+                                    buffer.extend_from_slice(chunk);
+                                }
                                 buffer.len() >= OUTPUT_BUFFER_SIZE
                             };
                             if full {
                                 flush();
                             }
-                        });
+                        };
+                        let mut rewriter = Some(HtmlRewriter::new(settings, |chunk: &[u8]| {
+                            write_output(chunk)
+                        }));
                         while let Some(chunk) = input_receiver
                             .blocking_recv()
                             .ok_or_else(|| anyhow!("couldn't receive from input_receiver"))?
@@ -179,13 +207,26 @@ where
                             // Since we're in a normal background thread, we can use the blocking `.recv`
                             // here.
                             // We will get `None` when the reader is done reading,
-                            // so that's our signal to exit this loop and call `rewriter.end()` below.
-                            rewriter.write(&chunk)?;
+                            // so that's our signal to exit this loop and finalize below.
+                            if let Some(r) = &mut rewriter {
+                                r.write(&chunk)?;
+                                if body_seen.get() {
+                                    // flushes the input lol_html still buffers (e.g. a partial tag)
+                                    rewriter.take().expect("checked above").end()?;
+                                }
+                            } else {
+                                write_output(&chunk);
+                            }
                             flush();
                         }
                         // finalize everything. Will trigger the output sink (and through that,
                         // sending data to the `result_sender`).
-                        rewriter.end()?;
+                        if let Some(rewriter) = rewriter {
+                            rewriter.end()?;
+                        }
+                        body_end
+                            .into_inner()
+                            .finish(!body_closed.get(), &mut output_buffer.borrow_mut());
                         flush();
                         Ok(())
                     })
@@ -251,8 +292,61 @@ where
     .instrument(stream_span)
 }
 
+const BODY_END: &[u8] = b"</body>";
+
+/// Streams the page after the `<body>` start tag through, holding back the bytes from the
+/// last (ASCII case-insensitive) `</body>`, so it can be prefixed with `</div>` at the end.
+#[derive(Default)]
+struct BodyEndRewriter {
+    held: Vec<u8>,
+}
+
+impl BodyEndRewriter {
+    fn write(&mut self, chunk: &[u8], out: &mut BytesMut) {
+        // shortcut: everything after the last `</body>` is held, which is unbounded for
+        // pages with lots of content after it. Rustdoc only has `</html>` there.
+        if self.held.is_empty() {
+            let hold_from = hold_from(chunk);
+            out.extend_from_slice(&chunk[..hold_from]);
+            self.held.extend_from_slice(&chunk[hold_from..]);
+        } else {
+            self.held.extend_from_slice(chunk);
+            let hold_from = hold_from(&self.held);
+            out.extend_from_slice(&self.held[..hold_from]);
+            self.held.drain(..hold_from);
+        }
+    }
+
+    fn finish(self, close_div: bool, out: &mut BytesMut) {
+        if close_div && starts_with_ignore_ascii_case(&self.held, BODY_END) {
+            out.extend_from_slice(b"</div>");
+        }
+        out.extend_from_slice(&self.held);
+    }
+}
+
+/// Start of the last `</body>`, or else of a `</body>` prefix at the end that might continue
+/// in the next chunk; `buf.len()` if there is neither.
+fn hold_from(buf: &[u8]) -> usize {
+    memchr::memrchr_iter(b'<', buf)
+        .find(|&i| starts_with_ignore_ascii_case(&buf[i..], BODY_END))
+        .or_else(|| {
+            let i = memchr::memrchr(b'<', buf)?;
+            let rest = &buf[i..];
+            (rest.len() < BODY_END.len() && rest.eq_ignore_ascii_case(&BODY_END[..rest.len()]))
+                .then_some(i)
+        })
+        .unwrap_or(buf.len())
+}
+
+fn starts_with_ignore_ascii_case(buf: &[u8], prefix: &[u8]) -> bool {
+    buf.get(..prefix.len())
+        .is_some_and(|start| start.eq_ignore_ascii_case(prefix))
+}
+
 #[cfg(test)]
 mod test {
+    use super::{BodyEndRewriter, BytesMut};
     use crate::testing::{
         AxumResponseTestExt, AxumRouterTestExt, TestEnvironmentExt as _, async_wrapper,
     };
@@ -339,9 +433,64 @@ mod test {
                 .await?;
 
             assert!(output.contains("<p>line 0</p>"));
-            assert!(output.contains("<p>line 4999</p><p>the end</p>"));
-            assert!(output.trim_end().ends_with("</html>"));
+            assert!(output.contains("<p>line 4999</p><p>the end</p></div></body></html>"));
+            assert_eq!(output.matches("</body>").count(), 1);
             Ok(())
         });
+    }
+
+    #[test]
+    fn rewriting_small_page_closes_body_once() {
+        async_wrapper(|env| async move {
+            env.fake_release()
+                .await
+                .name("testing")
+                .version(V1)
+                .rustdoc_file_with(
+                    "small/index.html",
+                    b"<html><head></head><body><p>the end</p></body></html>",
+                )
+                .create()
+                .await?;
+
+            let output = env
+                .web_app()
+                .await
+                .get(&format!("/testing/{V1}/small/"))
+                .await?
+                .text()
+                .await?;
+
+            assert!(output.contains("<p>the end</p></div></body></html>"));
+            assert_eq!(output.matches("</body>").count(), 1);
+            Ok(())
+        });
+    }
+
+    #[test]
+    fn body_end_rewriter() {
+        fn rewrite(input: &[u8], chunk_size: usize, close_div: bool) -> String {
+            let mut rewriter = BodyEndRewriter::default();
+            let mut out = BytesMut::new();
+            for chunk in input.chunks(chunk_size) {
+                rewriter.write(chunk, &mut out);
+            }
+            rewriter.finish(close_div, &mut out);
+            String::from_utf8(out.to_vec()).unwrap()
+        }
+
+        for (input, expected) in [
+            ("<p>a</p></body></html>", "<p>a</p></div></body></html>"),
+            ("<p>a</p></BODY></html>", "<p>a</p></div></BODY></html>"),
+            ("a</body>b</body>c", "a</body>b</div></body>c"),
+            ("<p>a</p></bod", "<p>a</p></bod"),
+            ("<p>a</p>", "<p>a</p>"),
+            ("", ""),
+        ] {
+            for chunk_size in 1..=input.len().max(1) {
+                assert_eq!(rewrite(input.as_bytes(), chunk_size, true), expected);
+                assert_eq!(rewrite(input.as_bytes(), chunk_size, false), input);
+            }
+        }
     }
 }
