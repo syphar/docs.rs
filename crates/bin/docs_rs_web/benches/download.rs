@@ -10,7 +10,18 @@ use docs_rs_web::{Config, RUSTDOC_STATIC_STORAGE_PREFIX, bench::web_app};
 use std::time::Duration;
 use tokio::{net::TcpListener, runtime};
 
-type TestEnvironment = docs_rs_context::testing::TestEnvironment<Config>;
+#[cfg(all(feature = "bench-jemalloc", feature = "bench-mimalloc"))]
+compile_error!("enable only one allocator feature");
+
+#[cfg(feature = "bench-jemalloc")]
+#[global_allocator]
+static GLOBAL: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
+
+#[cfg(feature = "bench-mimalloc")]
+#[global_allocator]
+static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
+type TestEnvironment =docs_rs_context::testing::TestEnvironment<Config>;
 
 const ARCHIVE_SIZE: usize = 128 * 1024 * 1024;
 const STATIC_ASSET_SIZE: usize = 512 * 1024;

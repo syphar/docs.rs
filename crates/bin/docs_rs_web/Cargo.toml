@@ -9,6 +9,9 @@ build = "build.rs"
 
 [features]
 testing = []
+# allocators to compare in benchmarks
+bench-jemalloc = ["dep:tikv-jemallocator"]
+bench-mimalloc = ["dep:mimalloc"]
 
 [dependencies]
 anyhow = { workspace = true }
@@ -48,6 +51,7 @@ getrandom = "0.4.0"
 http = { workspace = true }
 listenfd = "1.0.2"
 lol_html = "3.0.0"
+mimalloc = { version = "0.1.52", optional = true }
 mime = { workspace = true }
 num_cpus = { workspace = true }
 opentelemetry = { workspace = true }
@@ -61,6 +65,7 @@ sqlx = { workspace = true }
 strum = { workspace = true }
 syntect = { version = "5.0.0", default-features = false, features = ["dump-load", "html", "parsing", "regex-onig"] }
 thiserror = { workspace = true }
+tikv-jemallocator = { version = "0.7.0", optional = true }
 tokio = { workspace = true }
 tokio-util = { workspace = true, features = ["io"] }
 toml = { workspace = true }
