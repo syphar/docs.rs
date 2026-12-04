@@ -94,7 +94,7 @@ impl From<KrateName> for SurrogateKey {
         // valid crate names only contain chars that are also
         // valid in surrogate keys.
         // And all these are also valid in header-values.
-        let key = format!("crate-{}", value);
+        let key = format!("crate:{}", value);
         Self(
             key.parse()
                 .expect("crate name that can't be parsed into HeaderValue"),
@@ -308,7 +308,7 @@ mod tests {
 
     #[test_case("some-key")]
     #[test_case("1234")]
-    #[test_case("crate-some-crate")]
+    #[test_case("crate:some-crate")]
     #[test_case("release-some-crate-1.2.3")]
     fn test_parse_surrogate_key_ok(input: &'static str) {
         assert_eq!(SurrogateKey::from_str(input).unwrap(), input);
@@ -357,7 +357,7 @@ mod tests {
             let name = format!("k{}", ch);
             let krate_name: KrateName = name.parse().unwrap();
             let surrogate_key: SurrogateKey = krate_name.into();
-            assert_eq!(surrogate_key, format!("crate-{name}"));
+            assert_eq!(surrogate_key, format!("crate:{name}"));
         }
     }
 

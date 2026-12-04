@@ -196,7 +196,7 @@ mod tests {
         let m = fastly_api
             .mock("POST", "/service/test-sid-1/purge")
             .match_header(FASTLY_KEY, "test-token")
-            .match_header(&SURROGATE_KEY, "crate-bar crate-foo")
+            .match_header(&SURROGATE_KEY, "crate:bar crate:foo")
             .with_status(200)
             .create_async()
             .await;
@@ -205,8 +205,8 @@ mod tests {
         let cdn = RealCdn::from_config(&config, test_metrics.provider())?;
 
         cdn.purge_surrogate_keys(vec![
-            SurrogateKey::from_str("crate-foo").unwrap(),
-            SurrogateKey::from_str("crate-bar").unwrap(),
+            SurrogateKey::from_str("crate:foo").unwrap(),
+            SurrogateKey::from_str("crate:bar").unwrap(),
         ])
         .await?;
 
@@ -228,7 +228,7 @@ mod tests {
         let m = fastly_api
             .mock("POST", "/service/test-sid-1/purge")
             .match_header(FASTLY_KEY, "test-token")
-            .match_header(&SURROGATE_KEY, "crate-bar crate-foo")
+            .match_header(&SURROGATE_KEY, "crate:bar crate:foo")
             .with_status(500)
             .expect(
                 // initial call + retries
@@ -242,8 +242,8 @@ mod tests {
 
         assert!(
             cdn.purge_surrogate_keys(vec![
-                SurrogateKey::from_str("crate-foo").unwrap(),
-                SurrogateKey::from_str("crate-bar").unwrap(),
+                SurrogateKey::from_str("crate:foo").unwrap(),
+                SurrogateKey::from_str("crate:bar").unwrap(),
             ],)
                 .await
                 .is_ok()
@@ -292,7 +292,7 @@ mod tests {
         let cdn = RealCdn::from_config(&config, test_metrics.provider())?;
 
         let keys: Vec<_> = (0..350)
-            .map(|n| SurrogateKey::from_str(&format!("crate-foo-{n}")).unwrap())
+            .map(|n| SurrogateKey::from_str(&format!("crate:foo-{n}")).unwrap())
             .collect();
 
         cdn.purge_surrogate_keys(keys).await?;

@@ -24,17 +24,15 @@ pub const SURROGATE_KEY_DOCSRS_STATIC: SurrogateKey = SurrogateKey::from_static(
 
 /// A surrogate key attached to all crate-warning responses, so we can purge them
 /// when we don't know which crates changed.
-/// Must not start with `crate-`, which is used for crate-specific keys.
 pub const SURROGATE_KEY_ALL_CRATE_WARNINGS: SurrogateKey =
-    SurrogateKey::from_static("docs-rs-crate-warnings");
+    SurrogateKey::from_static("crate-warnings");
 
 /// Surrogate key for the crate warnings of a single crate.
 ///
 /// Separate from the crate key, so builds don't purge the warnings,
 /// and changed warnings don't purge the whole crate.
-/// Must not start with `crate-`, or it could be the crate key of another crate.
 pub(crate) fn crate_warnings_surrogate_key(name: &KrateName) -> SurrogateKey {
-    format!("docs-rs-crate-warnings-{name}")
+    format!("crate-warnings:{name}")
         .parse()
         .expect("crate names only contain valid surrogate key characters")
 }
@@ -305,12 +303,10 @@ mod tests {
     #[test]
     fn crate_warnings_key_is_not_a_crate_key() {
         let foo = KrateName::from_static("foo");
-        let warnings_foo = KrateName::from_static("warnings-foo");
 
         let key = crate_warnings_surrogate_key(&foo);
-        assert_eq!(key, SurrogateKey::from_static("docs-rs-crate-warnings-foo"));
-        assert_ne!(key, SurrogateKey::from(warnings_foo));
-        assert!(!key.to_str().unwrap().starts_with("crate-"));
+        assert_eq!(key, SurrogateKey::from_static("crate-warnings:foo"));
+        assert_ne!(key, SurrogateKey::from(foo));
     }
 
     fn validate_cache_control(value: &HeaderValue) -> Result<()> {
