@@ -344,4 +344,39 @@ mod test {
             Ok(())
         });
     }
+
+    /// Each `<body>` gets the topbar injected (~6.7 KiB), so one 4 KiB input chunk produces
+    /// more output chunks than `CHANNEL_SIZE`. Once the input is also bigger than
+    /// `CHANNEL_SIZE` chunks, the stream blocks on sending input while the renderer blocks
+    /// on sending output.
+    #[test]
+    fn rewriting_highly_expanding_page_does_not_deadlock() {
+        async_wrapper(|env| async move {
+            // ~325 KiB input; 16_000 (~208 KiB, fits the input queue) still completes.
+            let bodies = "<body></body>".repeat(25_000);
+            env.fake_release()
+                .await
+                .name("testing")
+                .version(V1)
+                .rustdoc_file_with(
+                    "expand/index.html",
+                    format!("<html><head></head>{bodies}<body>the end</body></html>").as_bytes(),
+                )
+                .create()
+                .await?;
+
+            let web = env.web_app().await;
+            let output = tokio::time::timeout(std::time::Duration::from_secs(10), async {
+                web.get(&format!("/testing/{V1}/expand/"))
+                    .await?
+                    .text()
+                    .await
+            })
+            .await
+            .expect("rewriting the page deadlocked")?;
+
+            assert!(output.contains("the end"));
+            Ok(())
+        });
+    }
 }
