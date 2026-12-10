@@ -1300,4 +1300,50 @@ mod tests {
         env.runtime().block_on(env.test_registry().assert_mocks());
         Ok(())
     }
+
+    #[test]
+    #[ignore]
+    fn test_backfill_rustdoc_json() -> Result<()> {
+        let env = TestEnvironment::new()?;
+
+        let crate_ = KrateName::from_static("backfill-json");
+        let version = V0_1;
+        mock_package(&env, &crate_, &version, Some("lib.rs"), "pub fn f() {}")?;
+
+        let mut builder = env.build_builder()?;
+        assert!(builder.build_package(&crate_, &version)?.successful);
+
+        let storage = env.blocking_storage()?;
+        storage.delete_prefix(&format!("rustdoc-json/{crate_}/"))?;
+
+        let row = publication_tests::fetch_build_result(&env, &crate_)?;
+        let targets = row.doc_targets.unwrap().0;
+        assert!(!targets.is_empty());
+
+        builder.backfill_rustdoc_json(false, None)?;
+
+        let logs = publication_tests::fetch_build_logs(&env, row.id)?;
+        for target in &targets {
+            for alg in RUSTDOC_JSON_COMPRESSION_ALGORITHMS {
+                assert!(storage.exists(&rustdoc_json_path(
+                    &crate_,
+                    &version,
+                    target,
+                    RustdocJsonFormatVersion::Latest,
+                    Some(*alg),
+                ))?);
+            }
+            let log = format!("{target}_json.txt");
+            assert!(storage.exists(&format!("build-logs/{}/{log}", row.id))?);
+            assert_eq!(logs.iter().filter(|(name, _)| *name == log).count(), 1);
+        }
+
+        // nothing is missing anymore, so a second run must not build again.
+        let log = format!("build-logs/{}/{}_json.txt", row.id, targets[0]);
+        storage.delete_prefix(&log)?;
+        builder.backfill_rustdoc_json(false, None)?;
+        assert!(!storage.exists(&log)?);
+
+        Ok(())
+    }
 }
