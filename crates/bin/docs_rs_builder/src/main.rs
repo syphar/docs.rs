@@ -99,6 +99,17 @@ enum BuildSubcommand {
 
     /// Adds essential files for the installed version of rustc
     AddEssentialFiles,
+
+    /// Build & upload missing rustdoc JSON for already documented releases, newest first
+    BackfillRustdocJson {
+        /// Only the latest release of each crate
+        #[arg(long)]
+        latest: bool,
+
+        /// Stop after starting this many release builds
+        #[arg(long)]
+        limit: Option<usize>,
+    },
 }
 
 impl BuildSubcommand {
@@ -128,6 +139,12 @@ impl BuildSubcommand {
                 rustwide_builder()?
                     .add_essential_files()
                     .context("failed to add essential files")?;
+            }
+
+            Self::BackfillRustdocJson { latest, limit } => {
+                rustwide_builder()?
+                    .backfill_rustdoc_json(latest, limit)
+                    .context("rustdoc JSON backfill failed")?;
             }
         }
 

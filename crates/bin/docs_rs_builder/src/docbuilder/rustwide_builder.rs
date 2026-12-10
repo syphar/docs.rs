@@ -19,8 +19,8 @@ use docs_rs_registry_api::ReleaseData;
 use docs_rs_repository_stats::{RepositoryStatsUpdater, workspaces};
 use docs_rs_rustdoc_json::{RUSTDOC_JSON_COMPRESSION_ALGORITHMS, RustdocJsonFormatVersion};
 use docs_rs_rustwide::{
-    BUILDER_VERSION, BuildEnvironment, ReleaseBuildResult, StepResult, StepResultExt as _,
-    TargetBuildResult, ToolchainExt as _, utils::copy_dir_all,
+    BUILDER_VERSION, BuildEnvironment, ReleaseBuildResult, RustdocJsonOutput, StepResult,
+    StepResultExt as _, TargetBuildResult, ToolchainExt as _, utils::copy_dir_all,
 };
 use docs_rs_storage::{
     ArchiveStatistics, AsyncStorage, Storage, compress, rustdoc_archive_path, rustdoc_json_path,
@@ -41,6 +41,8 @@ use std::{
     sync::Arc,
 };
 use tracing::{debug, error, info, info_span, instrument, warn};
+
+mod backfill;
 
 async fn get_configured_toolchain(conn: &mut sqlx::PgConnection) -> Result<Toolchain> {
     let Some(name) = get_config::<String>(conn, ConfigName::Toolchain).await? else {
@@ -416,7 +418,13 @@ impl RustwideBuilder {
             )?);
         }
 
-        self.publish_json(build_id, name, version, &release_build_result);
+        self.publish_json(
+            name,
+            version,
+            release_build_result
+                .targets()
+                .map(|t| (t.target(), t.rustdoc_json())),
+        );
 
         let mut async_conn = self.runtime.block_on(self.db.get_async())?;
 
@@ -566,23 +574,20 @@ impl RustwideBuilder {
         Ok(Some((filename, successful)))
     }
 
-    #[instrument(skip(self, release))]
-    fn publish_json(
+    /// Upload successful rustdoc JSON builds; failures are logged, not returned.
+    #[instrument(skip(self, targets))]
+    fn publish_json<'a>(
         &self,
-        build_id: BuildId,
         name: &KrateName,
         version: &Version,
-        release: &ReleaseBuildResult,
+        targets: impl IntoIterator<Item = (&'a str, &'a StepResult<RustdocJsonOutput>)>,
     ) {
         info!("uploading rustdoc json files...");
 
-        for (target, json) in release.targets().filter_map(|target_result| {
-            target_result
-                .rustdoc_json()
-                .as_ref()
-                .ok()
-                .map(|result| (target_result.target(), result))
-        }) {
+        for (target, json) in targets
+            .into_iter()
+            .filter_map(|(target, result)| result.as_ref().ok().map(|json| (target, json)))
+        {
             let json = json.value();
             if let Err(err) = json.format_version().and_then(|format_version| {
                 self.runtime.block_on(try_join_all(
