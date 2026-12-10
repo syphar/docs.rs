@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM builds_logs WHERE build_id = $1 AND log_filename = ANY($2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int4",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "aee0e26bd763912c109b95c916f5ba81dac30bccb1eedd24bf05b969613e198e"
+}

@@ -1,0 +1,85 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT\n                 r.id,\n                 c.name AS \"name: KrateName\",\n                 r.version AS \"version: Version\",\n                 r.default_target,\n                 r.doc_targets,\n                 (\n                     SELECT b.id\n                     FROM builds AS b\n                     WHERE b.rid = r.id AND b.build_status = 'success'\n                     ORDER BY b.id DESC\n                     LIMIT 1\n                 ) AS \"build_id: BuildId\"\n               FROM releases AS r\n               INNER JOIN crates AS c ON c.id = r.crate_id\n               WHERE\n                 r.rustdoc_status = true AND\n                 ($1::BOOLEAN = false OR c.latest_version_id = r.id) AND\n                 ($2::INTEGER IS NULL OR r.id < $2)\n               ORDER BY r.id DESC\n               LIMIT $3",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "releases",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "name: KrateName",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "crates",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "version: Version",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "releases",
+            "name": "version"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "default_target",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "releases",
+            "name": "default_target"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "doc_targets",
+        "type_info": "Json",
+        "origin": {
+          "Table": {
+            "table": "releases",
+            "name": "doc_targets"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "build_id: BuildId",
+        "type_info": "Int4",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bool",
+        "Int4",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      true,
+      null
+    ]
+  },
+  "hash": "bfcf868427cbd53b7b3f3663204fed75556b27e6fa4238545018bc23cddda7f0"
+}
