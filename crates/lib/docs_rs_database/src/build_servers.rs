@@ -1,6 +1,6 @@
 use anyhow::Result;
 use docs_rs_types::RustcVersion;
-use jiff::Timestamp;
+use jiff::{SignedDuration, Timestamp};
 use jiff_sqlx::ToSqlx as _;
 
 /// What a build server reports about itself, as listed on the builds page.
@@ -95,10 +95,8 @@ impl BuildServerReport {
         Ok(result.rows_affected() > 0)
     }
 
-    /// Build servers that pinged in the last 15 minutes, by name.
-    ///
-    /// The heartbeat is every minute; this tolerates restarts and hides retired servers.
-    pub async fn list_active(conn: &mut sqlx::PgConnection) -> Result<Vec<Self>> {
+    /// All build servers, by name, however old their last ping is.
+    pub async fn list_all(conn: &mut sqlx::PgConnection) -> Result<Vec<Self>> {
         Ok(sqlx::query!(
             r#"SELECT
                    name,
@@ -106,7 +104,6 @@ impl BuildServerReport {
                    image,
                    last_ping as "last_ping: jiff_sqlx::Timestamp"
                FROM build_servers
-               WHERE last_ping > NOW() - INTERVAL '15 minutes'
                ORDER BY name"#
         )
         .fetch_all(conn)
@@ -120,13 +117,24 @@ impl BuildServerReport {
         })
         .collect())
     }
+
+    /// Build servers that pinged in the last 15 minutes, by name.
+    ///
+    /// The heartbeat is every minute; this tolerates restarts and hides retired servers.
+    pub async fn list_active(conn: &mut sqlx::PgConnection) -> Result<Vec<Self>> {
+        let cutoff = Timestamp::now() - SignedDuration::from_mins(15);
+        Ok(Self::list_all(conn)
+            .await?
+            .into_iter()
+            .filter(|server| server.last_ping > cutoff)
+            .collect())
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::testing::TestDatabase;
-    use jiff::SignedDuration;
 
     fn rustc() -> RustcVersion {
         "rustc 1.97.0-nightly (abcdef123 2026-12-18)"
@@ -248,7 +256,7 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread")]
-    async fn list_active_is_sorted_and_hides_stale_servers() -> Result<()> {
+    async fn lists_are_sorted_and_only_active_hides_stale_servers() -> Result<()> {
         let db = TestDatabase::with_test_config().await?;
         let mut conn = db.async_conn().await?;
 
@@ -266,6 +274,13 @@ mod tests {
             .map(|server| server.name)
             .collect();
         assert_eq!(names, ["builder-a", "builder-b"]);
+
+        let all: Vec<_> = BuildServerReport::list_all(&mut conn)
+            .await?
+            .into_iter()
+            .map(|server| server.name)
+            .collect();
+        assert_eq!(all, ["builder-a", "builder-b", "builder-stale"]);
 
         Ok(())
     }

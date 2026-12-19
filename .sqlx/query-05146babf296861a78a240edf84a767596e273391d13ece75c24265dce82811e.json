@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT\n                   name,\n                   rustc_version as \"rustc_version: RustcVersion\",\n                   image,\n                   last_ping as \"last_ping: jiff_sqlx::Timestamp\"\n               FROM build_servers\n               WHERE last_ping > NOW() - INTERVAL '15 minutes'\n               ORDER BY name",
+  "query": "SELECT\n                   name,\n                   rustc_version as \"rustc_version: RustcVersion\",\n                   image,\n                   last_ping as \"last_ping: jiff_sqlx::Timestamp\"\n               FROM build_servers\n               ORDER BY name",
   "describe": {
     "columns": [
       {
@@ -58,5 +58,5 @@
       false
     ]
   },
-  "hash": "8641ce35032a8a62dde52588835c19edbe0761884b13623905e11fd95a823c0a"
+  "hash": "05146babf296861a78a240edf84a767596e273391d13ece75c24265dce82811e"
 }
