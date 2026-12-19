@@ -69,6 +69,18 @@ impl BuildServerReport {
         }))
     }
 
+    /// Remove the build server `name`, returns whether it existed.
+    #[cfg(any(test, feature = "testing"))]
+    pub async fn delete(conn: &mut sqlx::PgConnection, name: &str) -> Result<bool> {
+        Ok(
+            sqlx::query!("DELETE FROM build_servers WHERE name = $1", name)
+                .execute(conn)
+                .await?
+                .rows_affected()
+                > 0,
+        )
+    }
+
     /// Mark the build server `name` as alive.
     ///
     /// Returns whether its row exists. A missing row is only recreated by [`Self::send`].
@@ -182,6 +194,29 @@ mod tests {
             .await?
             .unwrap();
         assert_eq!(fresh.image.as_deref(), Some("img"));
+
+        Ok(())
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn delete_removes_only_the_named_row() -> Result<()> {
+        let db = TestDatabase::with_test_config().await?;
+        let mut conn = db.async_conn().await?;
+
+        BuildServerReport::send(&mut conn, "builder-1", rustc(), None, None).await?;
+        BuildServerReport::send(&mut conn, "builder-2", rustc(), None, None).await?;
+
+        assert!(BuildServerReport::delete(&mut conn, "builder-1").await?);
+        assert!(!BuildServerReport::delete(&mut conn, "builder-1").await?);
+        assert_eq!(
+            BuildServerReport::fetch(&mut conn, "builder-1").await?,
+            None
+        );
+        assert!(
+            BuildServerReport::fetch(&mut conn, "builder-2")
+                .await?
+                .is_some()
+        );
 
         Ok(())
     }

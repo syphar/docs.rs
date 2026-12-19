@@ -902,12 +902,10 @@ mod tests {
         })
     }
 
-    fn delete_build_server_rows(env: &TestEnvironment) -> Result<()> {
+    fn delete_build_server_row(env: &TestEnvironment) -> Result<()> {
         env.runtime().block_on(async {
             let mut conn = env.pool()?.get_async().await?;
-            sqlx::query("DELETE FROM build_servers")
-                .execute(&mut *conn)
-                .await?;
+            BuildServerReport::delete(&mut conn, "test-builder").await?;
             Ok(())
         })
     }
@@ -934,13 +932,13 @@ mod tests {
         };
 
         set_toolchain(Some("stable"))?;
-        delete_build_server_rows(&env)?;
+        delete_build_server_row(&env)?;
         // publishing the essential files fails on stable, after the report
         let _ = builder.perform_maintenance();
         assert!(build_server_row_exists(&env)?, "perform_maintenance");
 
         set_toolchain(None)?;
-        delete_build_server_rows(&env)?;
+        delete_build_server_row(&env)?;
         builder.update_toolchain_and_add_essential_files()?;
         assert!(
             build_server_row_exists(&env)?,
@@ -962,7 +960,7 @@ mod tests {
         let env = TestEnvironment::builder().config(config).build()?;
         let mut builder = env.build_builder()?;
 
-        delete_build_server_rows(&env)?;
+        delete_build_server_row(&env)?;
         builder.perform_maintenance()?;
         assert!(build_server_row_exists(&env)?);
 
