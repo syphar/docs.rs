@@ -35,7 +35,22 @@ impl BuildServerReport {
         Ok(report)
     }
 
-    async fn store(&self, conn: &mut sqlx::PgConnection) -> Result<()> {
+    #[cfg(any(test, feature = "testing"))]
+    pub fn new(
+        name: impl Into<String>,
+        rustc_version: RustcVersion,
+        image: Option<String>,
+    ) -> Self {
+        Self {
+            name: name.into(),
+            rustc_version,
+            image,
+            last_ping: Timestamp::now(),
+        }
+    }
+
+    /// Write the report as it is, `last_ping` included. [`Self::send`] stamps the current time.
+    pub async fn store(&self, conn: &mut sqlx::PgConnection) -> Result<()> {
         sqlx::query!(
             "INSERT INTO build_servers (name, rustc_version, image, last_ping)
              VALUES ($1, $2, $3, $4)
@@ -132,10 +147,8 @@ mod tests {
     /// Store a build server that last pinged an hour ago.
     async fn store_stale(conn: &mut sqlx::PgConnection, name: &str) -> Result<()> {
         BuildServerReport {
-            name: name.into(),
-            rustc_version: rustc(),
-            image: None,
             last_ping: hour_ago(),
+            ..BuildServerReport::new(name, rustc(), None)
         }
         .store(conn)
         .await

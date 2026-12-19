@@ -871,15 +871,13 @@ mod tests {
         // reporting again repairs stale data and refreshes the ping
         env.runtime().block_on(async {
             let mut conn = env.pool()?.get_async().await?;
-            sqlx::query(
-                "UPDATE build_servers
-                 SET rustc_version = 'rustc 1.0.0-nightly (abcdef123 2015-01-01)', image = NULL,
-                     last_ping = NOW() - INTERVAL '1 hour'
-                 WHERE name = 'test-builder'",
-            )
-            .execute(&mut *conn)
-            .await?;
-            Ok::<_, Error>(())
+            let mut old = BuildServerReport::new(
+                "test-builder",
+                "rustc 1.0.0-nightly (abcdef123 2015-01-01)".parse()?,
+                None,
+            );
+            old.last_ping = old.last_ping - std::time::Duration::from_secs(3600);
+            old.store(&mut conn).await
         })?;
         let stale = fetch()?;
         assert_ne!(stale.rustc_version, report.rustc_version);
