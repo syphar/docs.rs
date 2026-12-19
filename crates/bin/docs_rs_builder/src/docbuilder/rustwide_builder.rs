@@ -771,6 +771,7 @@ mod tests {
 
     use super::*;
     use crate::testing::{TestEnvironment, TestEnvironmentExt as _};
+    use docs_rs_database::service_config::{remove_config, set_config};
     use docs_rs_registry_api::ReleaseData;
     use docs_rs_rustwide::{DUMMY_CRATE_NAME, DUMMY_CRATE_VERSION};
     use docs_rs_types::{
@@ -887,6 +888,65 @@ mod tests {
         let (rustc_version, _image, fresh) = fetch(&env)?;
         assert_eq!(rustc_version, builder.environment.rustc_version()?.as_str());
         assert!(fresh);
+
+        Ok(())
+    }
+
+    #[test]
+    #[ignore]
+    fn toolchain_update_recreates_the_build_server_row() -> Result<()> {
+        use docs_rs_config::AppConfig as _;
+
+        let mut config = Config::test_config()?;
+        config.name = Some("test-builder".into());
+        let env = TestEnvironment::builder().config(config).build()?;
+        let mut builder = env.build_builder()?;
+
+        let row_exists = || {
+            env.runtime().block_on(async {
+                let mut conn = env.pool()?.get_async().await?;
+                Ok::<_, Error>(
+                    sqlx::query_scalar::<_, bool>(
+                        "SELECT EXISTS (SELECT 1 FROM build_servers WHERE name = 'test-builder')",
+                    )
+                    .fetch_one(&mut *conn)
+                    .await?,
+                )
+            })
+        };
+        let delete_row = || {
+            env.runtime().block_on(async {
+                let mut conn = env.pool()?.get_async().await?;
+                sqlx::query("DELETE FROM build_servers")
+                    .execute(&mut *conn)
+                    .await?;
+                Ok::<_, Error>(())
+            })
+        };
+
+        assert!(row_exists()?);
+
+        // a toolchain switch is reported by both maintenance entry points
+        let set_toolchain = |name: Option<&str>| {
+            env.runtime().block_on(async {
+                let mut conn = env.pool()?.get_async().await?;
+                match name {
+                    Some(name) => set_config(&mut conn, ConfigName::Toolchain, name).await,
+                    None => remove_config(&mut conn, ConfigName::Toolchain).await,
+                }
+            })
+        };
+
+        set_toolchain(Some("stable"))?;
+        delete_row()?;
+        // publishing the essential files fails on stable, after the report
+        let _ = builder.perform_maintenance();
+        assert!(row_exists()?, "perform_maintenance");
+
+        set_toolchain(None)?;
+        delete_row()?;
+        builder.update_toolchain_and_add_essential_files()?;
+        assert!(row_exists()?, "update_toolchain_and_add_essential_files");
 
         Ok(())
     }
