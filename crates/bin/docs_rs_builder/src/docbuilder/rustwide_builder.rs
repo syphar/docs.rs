@@ -854,40 +854,41 @@ mod tests {
         let env = TestEnvironment::builder().config(config).build()?;
         let builder = env.build_builder()?;
 
-        let fetch = |env: &TestEnvironment| {
+        let fetch = || -> Result<BuildServerReport> {
             env.runtime().block_on(async {
                 let mut conn = env.pool()?.get_async().await?;
-                Ok::<_, Error>(
-                    sqlx::query_as::<_, (String, Option<String>, bool)>(
-                        "SELECT rustc_version, image, last_ping > NOW() - INTERVAL '1 minute'
-                         FROM build_servers WHERE name = 'test-builder'",
-                    )
-                    .fetch_one(&mut *conn)
-                    .await?,
-                )
+                BuildServerReport::fetch(&mut conn, "test-builder")
+                    .await?
+                    .context("missing build server row")
             })
         };
 
         // init registers the row
-        let (rustc_version, _image, fresh) = fetch(&env)?;
-        assert_eq!(rustc_version, builder.environment.rustc_version()?.as_str());
-        assert!(fresh);
+        let report = fetch()?;
+        assert_eq!(report.rustc_version, builder.environment.rustc_version()?);
+        assert_eq!(report.image, builder.environment.sandbox_image_name());
 
         // reporting again repairs stale data and refreshes the ping
         env.runtime().block_on(async {
             let mut conn = env.pool()?.get_async().await?;
             sqlx::query(
-                "UPDATE build_servers SET rustc_version = 'old', image = NULL,
-                 last_ping = NOW() - INTERVAL '1 hour' WHERE name = 'test-builder'",
+                "UPDATE build_servers
+                 SET rustc_version = 'rustc 1.0.0-nightly (abcdef123 2015-01-01)', image = NULL,
+                     last_ping = NOW() - INTERVAL '1 hour'
+                 WHERE name = 'test-builder'",
             )
             .execute(&mut *conn)
             .await?;
             Ok::<_, Error>(())
         })?;
+        let stale = fetch()?;
+        assert_ne!(stale.rustc_version, report.rustc_version);
+
         builder.report_build_server_info();
-        let (rustc_version, _image, fresh) = fetch(&env)?;
-        assert_eq!(rustc_version, builder.environment.rustc_version()?.as_str());
-        assert!(fresh);
+        let repaired = fetch()?;
+        assert_eq!(repaired.rustc_version, report.rustc_version);
+        assert_eq!(repaired.image, report.image);
+        assert!(repaired.last_ping > stale.last_ping);
 
         Ok(())
     }
@@ -895,11 +896,9 @@ mod tests {
     fn build_server_row_exists(env: &TestEnvironment) -> Result<bool> {
         env.runtime().block_on(async {
             let mut conn = env.pool()?.get_async().await?;
-            Ok(sqlx::query_scalar::<_, bool>(
-                "SELECT EXISTS (SELECT 1 FROM build_servers WHERE name = 'test-builder')",
-            )
-            .fetch_one(&mut *conn)
-            .await?)
+            Ok(BuildServerReport::fetch(&mut conn, "test-builder")
+                .await?
+                .is_some())
         })
     }
 
@@ -980,15 +979,11 @@ mod tests {
         let env = TestEnvironment::builder().config(config).build()?;
         let _builder = env.build_builder()?;
 
-        let count = env.runtime().block_on(async {
+        let servers = env.runtime().block_on(async {
             let mut conn = env.pool()?.get_async().await?;
-            Ok::<_, Error>(
-                sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM build_servers")
-                    .fetch_one(&mut *conn)
-                    .await?,
-            )
+            BuildServerReport::list_active(&mut conn).await
         })?;
-        assert_eq!(count, 0);
+        assert!(servers.is_empty());
 
         Ok(())
     }

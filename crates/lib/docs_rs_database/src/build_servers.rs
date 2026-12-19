@@ -51,6 +51,28 @@ impl BuildServerReport {
         Ok(())
     }
 
+    /// The stored report of the build server `name`, however old.
+    pub async fn fetch(conn: &mut sqlx::PgConnection, name: &str) -> Result<Option<Self>> {
+        Ok(sqlx::query!(
+            r#"SELECT
+                   name,
+                   rustc_version as "rustc_version: RustcVersion",
+                   image,
+                   last_ping as "last_ping: jiff_sqlx::Timestamp"
+               FROM build_servers
+               WHERE name = $1"#,
+            name,
+        )
+        .fetch_optional(conn)
+        .await?
+        .map(|row| Self {
+            name: row.name,
+            rustc_version: row.rustc_version,
+            image: row.image,
+            last_ping: row.last_ping.to_jiff(),
+        }))
+    }
+
     /// Mark the build server `name` as alive.
     ///
     /// Returns whether its row exists. A missing row is only recreated by [`Self::send`].
@@ -140,6 +162,35 @@ mod tests {
             [(&sent.name, &sent.rustc_version, &sent.image)]
         );
         assert!(sent.last_ping > hour_ago());
+
+        Ok(())
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn fetch_returns_the_row_even_when_stale() -> Result<()> {
+        let db = TestDatabase::with_test_config().await?;
+        let mut conn = db.async_conn().await?;
+
+        assert_eq!(
+            BuildServerReport::fetch(&mut conn, "builder-1").await?,
+            None
+        );
+
+        store_stale(&mut conn, "builder-1").await?;
+        BuildServerReport::send(&mut conn, "builder-2", rustc(), Some("img".into())).await?;
+
+        let stale = BuildServerReport::fetch(&mut conn, "builder-1")
+            .await?
+            .unwrap();
+        assert_eq!(stale.name, "builder-1");
+        assert_eq!(stale.rustc_version, rustc());
+        assert_eq!(stale.image, None);
+        assert!(stale.last_ping <= hour_ago());
+
+        let fresh = BuildServerReport::fetch(&mut conn, "builder-2")
+            .await?
+            .unwrap();
+        assert_eq!(fresh.image.as_deref(), Some("img"));
 
         Ok(())
     }
