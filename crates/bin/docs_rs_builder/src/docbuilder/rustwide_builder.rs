@@ -181,9 +181,10 @@ impl RustwideBuilder {
             let image = self.environment.sandbox_image_name();
             self.runtime.block_on(async {
                 let mut conn = self.db.get_async().await?;
-                BuildServerReport::send(&mut conn, name, rustc_version, image, None).await
-            })?;
-            Ok(())
+                BuildServerReport::new(name, rustc_version, image)
+                    .send(&mut conn)
+                    .await
+            })
         };
         if let Err(err) = send() {
             error!(?err, name, "could not report build server info");
@@ -872,14 +873,13 @@ mod tests {
         let hour_ago = report.last_ping - std::time::Duration::from_secs(3600);
         env.runtime().block_on(async {
             let mut conn = env.pool()?.get_async().await?;
-            BuildServerReport::send(
-                &mut conn,
+            let mut old = BuildServerReport::new(
                 "test-builder",
                 "rustc 1.0.0-nightly (abcdef123 2015-01-01)".parse()?,
                 None,
-                Some(hour_ago),
-            )
-            .await
+            );
+            old.last_ping = hour_ago;
+            old.send(&mut conn).await
         })?;
         let stale = fetch()?;
         assert_ne!(stale.rustc_version, report.rustc_version);

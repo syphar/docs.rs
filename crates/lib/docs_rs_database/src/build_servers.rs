@@ -15,36 +15,37 @@ pub struct BuildServerReport {
 }
 
 impl BuildServerReport {
-    /// Send the current state of the build server `name`, creating its row if needed.
-    ///
-    /// `last_ping` defaults to the sender's current time ([`Self::ping`] uses the database's).
-    /// Returns the stored report.
-    pub async fn send(
-        conn: &mut sqlx::PgConnection,
+    /// A report with `last_ping` set to now.
+    pub fn new(
         name: impl Into<String>,
         rustc_version: RustcVersion,
         image: Option<String>,
-        last_ping: Option<Timestamp>,
-    ) -> Result<Self> {
-        let report = Self {
+    ) -> Self {
+        Self {
             name: name.into(),
             rustc_version,
             image,
-            last_ping: last_ping.unwrap_or_else(Timestamp::now),
-        };
+            last_ping: Timestamp::now(),
+        }
+    }
+
+    /// Store this report, creating the build server's row if needed.
+    ///
+    /// `last_ping` is written as it is, [`Self::ping`] uses the database's time.
+    pub async fn send(&self, conn: &mut sqlx::PgConnection) -> Result<()> {
         sqlx::query!(
             "INSERT INTO build_servers (name, rustc_version, image, last_ping)
              VALUES ($1, $2, $3, $4)
              ON CONFLICT (name) DO UPDATE
              SET rustc_version = $2, image = $3, last_ping = $4",
-            report.name,
-            &report.rustc_version as _,
-            report.image,
-            report.last_ping.to_sqlx(),
+            self.name,
+            &self.rustc_version as _,
+            self.image,
+            self.last_ping.to_sqlx(),
         )
         .execute(conn)
         .await?;
-        Ok(report)
+        Ok(())
     }
 
     /// The stored report of the build server `name`, however old.
@@ -139,8 +140,12 @@ mod tests {
 
     /// Store a build server that last pinged an hour ago.
     async fn store_stale(conn: &mut sqlx::PgConnection, name: &str) -> Result<()> {
-        BuildServerReport::send(conn, name, rustc(), None, Some(hour_ago())).await?;
-        Ok(())
+        BuildServerReport {
+            last_ping: hour_ago(),
+            ..BuildServerReport::new(name, rustc(), None)
+        }
+        .send(conn)
+        .await
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -151,9 +156,8 @@ mod tests {
         store_stale(&mut conn, "builder-1").await?;
         assert!(BuildServerReport::list_active(&mut conn).await?.is_empty());
 
-        let sent =
-            BuildServerReport::send(&mut conn, "builder-1", rustc(), Some("img".into()), None)
-                .await?;
+        let sent = BuildServerReport::new("builder-1", rustc(), Some("img".into()));
+        sent.send(&mut conn).await?;
 
         // new state, and the new ping
         assert_eq!(
@@ -180,7 +184,9 @@ mod tests {
         );
 
         store_stale(&mut conn, "builder-1").await?;
-        BuildServerReport::send(&mut conn, "builder-2", rustc(), Some("img".into()), None).await?;
+        BuildServerReport::new("builder-2", rustc(), Some("img".into()))
+            .send(&mut conn)
+            .await?;
 
         let stale = BuildServerReport::fetch(&mut conn, "builder-1")
             .await?
@@ -203,8 +209,12 @@ mod tests {
         let db = TestDatabase::with_test_config().await?;
         let mut conn = db.async_conn().await?;
 
-        BuildServerReport::send(&mut conn, "builder-1", rustc(), None, None).await?;
-        BuildServerReport::send(&mut conn, "builder-2", rustc(), None, None).await?;
+        BuildServerReport::new("builder-1", rustc(), None)
+            .send(&mut conn)
+            .await?;
+        BuildServerReport::new("builder-2", rustc(), None)
+            .send(&mut conn)
+            .await?;
 
         assert!(BuildServerReport::delete(&mut conn, "builder-1").await?);
         assert!(!BuildServerReport::delete(&mut conn, "builder-1").await?);
@@ -242,9 +252,13 @@ mod tests {
         let db = TestDatabase::with_test_config().await?;
         let mut conn = db.async_conn().await?;
 
-        BuildServerReport::send(&mut conn, "builder-b", rustc(), None, None).await?;
+        BuildServerReport::new("builder-b", rustc(), None)
+            .send(&mut conn)
+            .await?;
         store_stale(&mut conn, "builder-stale").await?;
-        BuildServerReport::send(&mut conn, "builder-a", rustc(), None, None).await?;
+        BuildServerReport::new("builder-a", rustc(), None)
+            .send(&mut conn)
+            .await?;
 
         let names: Vec<_> = BuildServerReport::list_active(&mut conn)
             .await?

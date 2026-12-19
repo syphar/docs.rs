@@ -150,13 +150,12 @@ mod tests {
         let env = TestEnvironment::new().await?;
         let mut conn = env.async_conn().await?;
 
-        BuildServerReport::send(
-            &mut conn,
+        BuildServerReport::new(
             "builder-1",
             "rustc 1.97.0-nightly (abcdef123 2026-12-18)".parse()?,
             Some("ghcr.io/rust-lang/crates-build-env/linux@sha256:61361fe0a1c2aabbccddeeff00112233445566778899aabbccddeeff00112233".into()),
-            None,
         )
+        .send(&mut conn)
         .await?;
 
         let html = env
