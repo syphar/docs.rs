@@ -98,6 +98,22 @@ pub mod filters {
     use std::fmt::Display;
     use std::time::Duration;
 
+    /// `linux@sha256:61361fe0a1c2`: last path segment of a sandbox image, digest cut to 12 chars.
+    pub fn short_image_name(image: &str) -> String {
+        let image = image.rsplit('/').next().unwrap_or(image);
+        match image.split_once("@sha256:") {
+            Some((name, digest)) => {
+                format!("{name}@sha256:{}", digest.get(..12).unwrap_or(digest))
+            }
+            None => image.to_owned(),
+        }
+    }
+
+    #[askama::filter_fn]
+    pub fn short_image(image: &str, _: &dyn Values) -> askama::Result<String> {
+        Ok(short_image_name(image))
+    }
+
     /// Format an integer with commas separating groups of three digits.
     #[askama::filter_fn]
     pub fn thousands(value: u64, _: &dyn Values) -> askama::Result<String> {
