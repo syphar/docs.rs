@@ -892,41 +892,38 @@ mod tests {
         Ok(())
     }
 
+    fn build_server_row_exists(env: &TestEnvironment) -> Result<bool> {
+        env.runtime().block_on(async {
+            let mut conn = env.pool()?.get_async().await?;
+            Ok(sqlx::query_scalar::<_, bool>(
+                "SELECT EXISTS (SELECT 1 FROM build_servers WHERE name = 'test-builder')",
+            )
+            .fetch_one(&mut *conn)
+            .await?)
+        })
+    }
+
+    fn delete_build_server_rows(env: &TestEnvironment) -> Result<()> {
+        env.runtime().block_on(async {
+            let mut conn = env.pool()?.get_async().await?;
+            sqlx::query("DELETE FROM build_servers")
+                .execute(&mut *conn)
+                .await?;
+            Ok(())
+        })
+    }
+
     #[test]
     #[ignore]
-    fn toolchain_update_recreates_the_build_server_row() -> Result<()> {
+    fn toolchain_switch_recreates_the_build_server_row() -> Result<()> {
         use docs_rs_config::AppConfig as _;
 
         let mut config = Config::test_config()?;
         config.name = Some("test-builder".into());
         let env = TestEnvironment::builder().config(config).build()?;
         let mut builder = env.build_builder()?;
+        assert!(build_server_row_exists(&env)?);
 
-        let row_exists = || {
-            env.runtime().block_on(async {
-                let mut conn = env.pool()?.get_async().await?;
-                Ok::<_, Error>(
-                    sqlx::query_scalar::<_, bool>(
-                        "SELECT EXISTS (SELECT 1 FROM build_servers WHERE name = 'test-builder')",
-                    )
-                    .fetch_one(&mut *conn)
-                    .await?,
-                )
-            })
-        };
-        let delete_row = || {
-            env.runtime().block_on(async {
-                let mut conn = env.pool()?.get_async().await?;
-                sqlx::query("DELETE FROM build_servers")
-                    .execute(&mut *conn)
-                    .await?;
-                Ok::<_, Error>(())
-            })
-        };
-
-        assert!(row_exists()?);
-
-        // a toolchain switch is reported by both maintenance entry points
         let set_toolchain = |name: Option<&str>| {
             env.runtime().block_on(async {
                 let mut conn = env.pool()?.get_async().await?;
@@ -938,15 +935,37 @@ mod tests {
         };
 
         set_toolchain(Some("stable"))?;
-        delete_row()?;
+        delete_build_server_rows(&env)?;
         // publishing the essential files fails on stable, after the report
         let _ = builder.perform_maintenance();
-        assert!(row_exists()?, "perform_maintenance");
+        assert!(build_server_row_exists(&env)?, "perform_maintenance");
 
         set_toolchain(None)?;
-        delete_row()?;
+        delete_build_server_rows(&env)?;
         builder.update_toolchain_and_add_essential_files()?;
-        assert!(row_exists()?, "update_toolchain_and_add_essential_files");
+        assert!(
+            build_server_row_exists(&env)?,
+            "update_toolchain_and_add_essential_files"
+        );
+
+        Ok(())
+    }
+
+    #[test]
+    #[ignore]
+    fn workspace_refresh_recreates_the_build_server_row() -> Result<()> {
+        use docs_rs_config::AppConfig as _;
+
+        let mut config = Config::test_config()?;
+        config.name = Some("test-builder".into());
+        // every maintenance run refreshes the workspace
+        config.build_workspace_reinitialization_interval = docs_rs_types::Duration::ZERO;
+        let env = TestEnvironment::builder().config(config).build()?;
+        let mut builder = env.build_builder()?;
+
+        delete_build_server_rows(&env)?;
+        builder.perform_maintenance()?;
+        assert!(build_server_row_exists(&env)?);
 
         Ok(())
     }
