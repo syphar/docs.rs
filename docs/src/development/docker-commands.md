@@ -125,6 +125,13 @@ The CI role needs permission to describe services and task definitions, register
 task definitions, run and describe tasks, and pass the task's IAM roles.
 Permissions for running tasks must cover the `docs-rs-release` family.
 
+Pushes to `main` build the images and deploy them to staging. The manual
+[Deploy workflow](https://github.com/rust-lang/docs.rs/blob/main/.github/workflows/deploy.yml)
+deploys the same images to production without rebuilding them. It takes an
+optional full commit SHA, which defaults to the latest commit. Images missing
+from the production registry are copied from staging first, so the staging build
+for that commit must have finished. The pipeline then points `latest` at them.
+
 The pipeline serializes deployments per environment. Keep publishing and release
 execution serialized for each registry so another build cannot replace `latest`
 before the release task starts.
