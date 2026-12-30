@@ -33,13 +33,11 @@ jobs:
     concurrency: docker-${{ inputs.environment || github.run_id }}
     env:
       GIT_SHA: ${{ github.sha }}
+      REPOSITORIES: docs-rs-web docs-rs-build-server docs-rs-registry-watcher docs-rs-admin
     steps:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4.4.1
 
       - name: Configure AWS credentials
         if: inputs.cluster != ''
@@ -53,7 +51,38 @@ jobs:
         id: login-ecr
         uses: aws-actions/amazon-ecr-login@v2.2.1
 
+      - name: Check for published images
+        if: inputs.cluster != ''
+        id: images
+        shell: bash
+        run: |
+          exist=true
+          for repo in $REPOSITORIES; do
+            # A missing tag is not an error here, unlike missing permissions.
+            count=$(aws ecr batch-get-image --repository-name "$repo" \
+              --image-ids imageTag="$GIT_SHA" --query 'length(images)' --output text)
+            echo "$repo: $count"
+            if [[ "$count" == 0 ]]; then exist=false; fi
+          done
+          echo "exist=$exist" >> "$GITHUB_OUTPUT"
+
+      - name: Point latest at the published images
+        if: steps.images.outputs.exist == 'true'
+        env:
+          REGISTRY: ${{ steps.login-ecr.outputs.registry }}
+        shell: bash
+        run: |
+          for repo in $REPOSITORIES; do
+            skopeo copy --all --preserve-digests \
+              "docker://$REGISTRY/$repo:$GIT_SHA" "docker://$REGISTRY/$repo:latest"
+          done
+
+      - name: Set up Docker Buildx
+        if: steps.images.outputs.exist != 'true'
+        uses: docker/setup-buildx-action@v4.4.1
+
       - name: Build, smoke-test, and optionally publish Docker images
+        if: steps.images.outputs.exist != 'true'
         uses: docker/bake-action@v7.5.0
         env:
           ECR_REGISTRY: ${{ steps.login-ecr.outputs.registry }}
