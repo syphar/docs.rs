@@ -2,13 +2,132 @@
 
 name: Deploy
 on:
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: Full commit SHA to deploy, already built for staging; empty for the latest commit
+        type: string
+        default: ""
 
 permissions: {}
 
+env:
+  REPOSITORIES: docs-rs-web docs-rs-build-server docs-rs-registry-watcher docs-rs-admin
+  SHA: ${{ inputs.sha || github.sha }}
+
+# A job can only assume the AWS role of its own GitHub environment, so images
+# move from the staging to the production registry through an artifact.
 jobs:
+  check:
+    name: Check for images in production
+    runs-on: ubuntu-latest
+    environment: production
+    permissions:
+      id-token: write # Required by `aws-actions/configure-aws-credentials` to fetch an OIDC token.
+    outputs:
+      missing: ${{ steps.check.outputs.missing }}
+    steps:
+      - name: Validate commit SHA
+        shell: bash
+        run: |
+          if [[ ! "$SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::sha must be a full, lowercase commit SHA"
+            exit 1
+          fi
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v6.3.3
+        with:
+          role-to-assume: arn:aws:iam::760062276060:role/ci--rust-lang--docs.rs--production
+          aws-region: us-east-1
+
+      - name: Check for images
+        id: check
+        shell: bash
+        run: |
+          missing=false
+          for repo in $REPOSITORIES; do
+            # A missing tag is not an error here, unlike missing permissions.
+            count=$(aws ecr batch-get-image --repository-name "$repo" \
+              --image-ids imageTag="$SHA" --query 'length(images)' --output text)
+            echo "$repo: $count"
+            if [[ "$count" == 0 ]]; then missing=true; fi
+          done
+          echo "missing=$missing" >> "$GITHUB_OUTPUT"
+
+  download:
+    name: Download images from staging
+    needs: check
+    if: needs.check.outputs.missing == 'true'
+    runs-on: ubuntu-latest
+    environment: staging
+    permissions:
+      id-token: write # Required by `aws-actions/configure-aws-credentials` to fetch an OIDC token.
+    steps:
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v6.3.3
+        with:
+          role-to-assume: arn:aws:iam::519825364412:role/ci--rust-lang--docs.rs--staging
+          aws-region: us-east-1
+
+      - name: Login to Amazon ECR
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@v2.2.1
+
+      - name: Download images
+        env:
+          REGISTRY: ${{ steps.login-ecr.outputs.registry }}
+        shell: bash
+        run: |
+          for repo in $REPOSITORIES; do
+            skopeo copy --all --preserve-digests "docker://$REGISTRY/$repo:$SHA" "oci:images:$repo"
+          done
+
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: images
+          path: images
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0 # Image layers are already compressed.
+
+  upload:
+    name: Upload images to production
+    needs: download
+    runs-on: ubuntu-latest
+    environment: production
+    permissions:
+      id-token: write # Required by `aws-actions/configure-aws-credentials` to fetch an OIDC token.
+    steps:
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: images
+          path: images
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v6.3.3
+        with:
+          role-to-assume: arn:aws:iam::760062276060:role/ci--rust-lang--docs.rs--production
+          aws-region: us-east-1
+
+      - name: Login to Amazon ECR
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@v2.2.1
+
+      - name: Upload images
+        env:
+          REGISTRY: ${{ steps.login-ecr.outputs.registry }}
+        shell: bash
+        run: |
+          for repo in $REPOSITORIES; do
+            skopeo copy --all --preserve-digests "oci:images:$repo" "docker://$REGISTRY/$repo:$SHA"
+          done
+
   prod:
     name: Production
+    needs: [check, upload]
+    # Also run when the copy was skipped because production has the images.
+    if: ${{ !failure() && !cancelled() }}
     permissions:
       id-token: write # Required by `docker-pipeline.yml` to fetch an OIDC token.
       contents: read
@@ -18,3 +137,4 @@ jobs:
       aws-iam: "760062276060:role/ci--rust-lang--docs.rs--production"
       cluster: docs-rs-prod
       builder-asg: docs-rs-builders
+      sha: ${{ inputs.sha || github.sha }}
