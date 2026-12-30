@@ -2,7 +2,12 @@
 
 name: Deploy
 on:
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: Full SHA of the commit on main to deploy; empty for the latest commit
+        type: string
+        default: ""
 
 permissions: {}
 
@@ -18,3 +23,4 @@ jobs:
       aws-iam: "760062276060:role/ci--rust-lang--docs.rs--production"
       cluster: docs-rs-prod
       builder-asg: docs-rs-builders
+      sha: ${{ inputs.sha }}

@@ -21,6 +21,11 @@ on:
         type: string
         default: ""
 
+      sha:
+        description: Full SHA of the commit on main to deploy; empty for the triggering commit
+        type: string
+        default: ""
+
 permissions: {}
 
 jobs:
@@ -29,14 +34,34 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       id-token: write # Required by `aws-actions/configure-aws-credentials` to fetch an OIDC token.
+      contents: read # Required to check that `sha` is on main.
     environment: ${{ inputs.environment }}
     concurrency: docker-${{ inputs.environment || github.run_id }}
     env:
-      GIT_SHA: ${{ github.sha }}
+      GIT_SHA: ${{ inputs.sha || github.sha }}
       REPOSITORIES: docs-rs-web docs-rs-build-server docs-rs-registry-watcher docs-rs-admin
     steps:
+      # The environment's branch rules only cover the triggering commit. Without
+      # this check, any commit could be built and deployed with its credentials.
+      - name: Check that the commit is on main
+        if: inputs.sha != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          if [[ ! "$GIT_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::sha must be a full, lowercase commit SHA"
+            exit 1
+          fi
+          status=$(gh api "repos/$GITHUB_REPOSITORY/compare/main...$GIT_SHA" --jq .status)
+          if [[ "$status" != behind && "$status" != identical ]]; then
+            echo "::error::$GIT_SHA is not on main ($status)"
+            exit 1
+          fi
+
       - uses: actions/checkout@v7.0.1
         with:
+          ref: ${{ inputs.sha }}
           persist-credentials: false
 
       - name: Configure AWS credentials
