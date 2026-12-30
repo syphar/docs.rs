@@ -15,6 +15,10 @@ on:
         description: ECS cluster; empty to skip publishing and deployment
         type: string
         default: ""
+      sha:
+        description: Commit whose published images to deploy; empty to build them
+        type: string
+        default: ""
 
       builder-asg:
         description: Builder Auto Scaling group; empty to skip builder deployment
@@ -39,6 +43,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up Docker Buildx
+        if: inputs.sha == ''
         uses: docker/setup-buildx-action@v4.4.1
 
       - name: Configure AWS credentials
@@ -54,6 +59,7 @@ jobs:
         uses: aws-actions/amazon-ecr-login@v2.2.1
 
       - name: Build, smoke-test, and optionally publish Docker images
+        if: inputs.sha == ''
         uses: docker/bake-action@v7.5.0
         env:
           ECR_REGISTRY: ${{ steps.login-ecr.outputs.registry }}
@@ -65,6 +71,18 @@ jobs:
           set: |
             *.cache-from=type=gha,scope=docs-rs-images
             *.cache-to=type=gha,mode=max,scope=docs-rs-images
+
+      - name: Point latest at the published images
+        if: inputs.sha != ''
+        env:
+          REGISTRY: ${{ steps.login-ecr.outputs.registry }}
+          SHA: ${{ inputs.sha }}
+        shell: bash
+        run: |
+          for repo in docs-rs-web docs-rs-build-server docs-rs-registry-watcher docs-rs-admin; do
+            skopeo copy --all --preserve-digests \
+              "docker://$REGISTRY/$repo:$SHA" "docker://$REGISTRY/$repo:latest"
+          done
 
       - name: Deploy web service
         if: inputs.cluster != ''
