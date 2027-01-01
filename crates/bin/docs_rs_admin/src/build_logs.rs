@@ -151,6 +151,33 @@ mod tests {
         migrate_all(env.context().pool()?, env.storage()?, None, 4).await
     }
 
+    /// turn the (single) fake build into the old state:
+    /// no `builds_logs` rows, and optionally the log in `builds.output` instead of S3.
+    async fn make_legacy(env: &TestEnvironment, output: Option<&str>) -> Result<BuildId> {
+        let mut conn = env.async_conn().await?;
+        let build_id = BuildId(
+            sqlx::query_scalar!("SELECT id FROM builds")
+                .fetch_one(&mut *conn)
+                .await?,
+        );
+        sqlx::query!("DELETE FROM builds_logs WHERE build_id = $1", build_id as _)
+            .execute(&mut *conn)
+            .await?;
+        if let Some(output) = output {
+            sqlx::query!(
+                "UPDATE builds SET output = $2 WHERE id = $1",
+                build_id as _,
+                output
+            )
+            .execute(&mut *conn)
+            .await?;
+            env.storage()?
+                .delete_prefix(&format!("build-logs/{build_id}/"))
+                .await?;
+        }
+        Ok(build_id)
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     async fn legacy_output_is_uploaded() -> Result<()> {
         let env = TestEnvironment::new().await?;
@@ -158,13 +185,9 @@ mod tests {
             .await
             .name(&KRATE)
             .version(V1)
-            .builds(vec![
-                FakeBuild::default()
-                    .no_s3_build_log()
-                    .db_build_log("legacy log"),
-            ])
             .create()
             .await?;
+        let build_id = make_legacy(&env, Some("legacy log")).await?;
 
         migrate(&env).await?;
 
@@ -172,9 +195,6 @@ mod tests {
         let target = "x86_64-unknown-linux-gnu.txt";
         assert_eq!(logs(&mut conn).await?, vec![(target.into(), None)]);
 
-        let build_id = sqlx::query_scalar!("SELECT id FROM builds")
-            .fetch_one(&mut *conn)
-            .await?;
         let blob = env
             .storage()?
             .get(&format!("build-logs/{build_id}/{target}"))
@@ -195,14 +215,14 @@ mod tests {
             .await
             .name(&KRATE)
             .version(V1)
-            .builds(vec![
-                FakeBuild::default()
-                    .legacy_build_logs(true)
-                    .s3_build_log("log", true)
-                    .build_log_for_other_target("other", "other log", true),
-            ])
+            .builds(vec![FakeBuild::default().build_log_for_other_target(
+                "other",
+                "other log",
+                true,
+            )])
             .create()
             .await?;
+        make_legacy(&env, None).await?;
 
         let mut conn = env.async_conn().await?;
         assert!(logs(&mut conn).await?.is_empty());

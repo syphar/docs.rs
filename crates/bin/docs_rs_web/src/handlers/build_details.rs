@@ -12,7 +12,6 @@ use askama::Template;
 use axum::{extract::State, response::IntoResponse};
 use docs_rs_storage::AsyncStorage;
 use docs_rs_types::{BuildId, BuildStatus, RustcVersion};
-use futures_util::TryStreamExt;
 use jiff::Timestamp;
 use serde::Deserialize;
 use std::sync::Arc;
@@ -88,7 +87,6 @@ pub(crate) async fn build_details_handler(
              builds.docsrs_version,
              builds.build_status as "build_status: BuildStatus",
              COALESCE(builds.build_finished, builds.build_started) as build_time,
-             builds.output,
              builds.errors,
              builds.error_kind,
              releases.default_target,
@@ -126,70 +124,34 @@ pub(crate) async fn build_details_handler(
     // before we do the long S3 requests.
     drop(conn);
 
-    let (output, all_log_filenames, current_filename) = if let Some(output) = row.output {
-        // legacy case, for old builds the build log was stored in the database.
-        (output, Vec::new(), None)
+    // all build logs live in S3, `builds_logs` has one record per file.
+    // A list of `(filename, build_successful)`, ordered by filename.
+    let all_log_filenames = row.logs.unwrap_or_default();
+
+    let current_filename = if let Some(filename) = build_params.filename {
+        // if we have a given filename in the URL, we use that one.
+        Some(filename)
+    } else if let Some(default_target) = row.default_target {
+        // without a filename in the URL, we try to show the build log
+        // for the default target, if we have one.
+        let wanted_filename = format!("{default_target}.txt");
+        all_log_filenames
+            .iter()
+            .any(|(filename, _)| *filename == wanted_filename)
+            .then_some(wanted_filename)
     } else {
-        // for newer builds we have the build logs stored in S3.
-        // For a long time only for one target, then we started storing the logs for other targets
-        // toFor a long time only for one target, then we started storing the logs for other
-        // targets. In any case, all the logfiles are put into a folder we can just query.
-        let prefix = format!("build-logs/{id}/");
+        // this can only happen when `releases.default_target` is NULL,
+        // which is the case for in-progress builds or builds which errored
+        // before we could determine the target.
+        // For the "error" case we show `row.errors`, which should contain what we need to see.
+        None
+    };
 
-        // A list of `(path, build_successful)`.
-        let all_log_filenames: Vec<(String, Option<bool>)> = if let Some(logs) = row.logs
-            && !logs.is_empty()
-        {
-            logs.into_iter()
-                .map(|(path, success)| (path, success))
-                .collect()
-        } else {
-            storage
-                .list_prefix(&prefix) // the result from S3 is ordered by key
-                .await
-                .map_ok(|path| {
-                    (
-                        path.strip_prefix(&prefix)
-                            .expect("since we query for the prefix, it has to be always there")
-                            .to_owned(),
-                        None,
-                    )
-                })
-                .try_collect()
-                .await?
-        };
-
-        let current_filename = if let Some(filename) = build_params.filename {
-            // if we have a given filename in the URL, we use that one.
-            Some(filename)
-        } else if let Some(default_target) = row.default_target {
-            // without a filename in the URL, we try to show the build log
-            // for the default target, if we have one.
-            let wanted_filename = format!("{default_target}.txt");
-            if all_log_filenames
-                .iter()
-                .any(|(filename, _)| *filename == wanted_filename)
-            {
-                Some(wanted_filename)
-            } else {
-                None
-            }
-        } else {
-            // this can only happen when `releases.default_target` is NULL,
-            // which is the case for in-progress builds or builds which errored
-            // before we could determine the target.
-            // For the "error" case we show `row.errors`, which should contain what we need to see.
-            None
-        };
-
-        let file_content = if let Some(ref filename) = current_filename {
-            let blob = storage.get(&format!("{prefix}{filename}")).await?;
-            String::from_utf8(blob.content.into()).context("non utf8")?
-        } else {
-            "".to_string()
-        };
-
-        (file_content, all_log_filenames, current_filename)
+    let output = if let Some(ref filename) = current_filename {
+        let blob = storage.get(&format!("build-logs/{id}/{filename}")).await?;
+        String::from_utf8(blob.content.into()).context("non utf8")?
+    } else {
+        String::new()
     };
 
     Ok(BuildDetailsPage {
@@ -327,48 +289,6 @@ mod tests {
     }
 
     #[test]
-    fn db_build_logs() {
-        async_wrapper(|env| async move {
-            env.fake_release()
-                .await
-                .name("foo")
-                .version("0.1.0")
-                .builds(vec![
-                    FakeBuild::default()
-                        .no_s3_build_log()
-                        .db_build_log("A build log"),
-                ])
-                .create()
-                .await?;
-
-            let web = env.web_app().await;
-
-            let page = kuchikiki::parse_html().one(
-                web.get("/crate/foo/0.1.0/builds")
-                    .await?
-                    .error_for_status()?
-                    .text()
-                    .await?,
-            );
-
-            let node = page.select("ul > li a.release").unwrap().next().unwrap();
-            let url = {
-                let attrs = node.attributes.borrow();
-                attrs.get("href").unwrap().to_owned()
-            };
-
-            let page = kuchikiki::parse_html().one(web.get(&url).await?.text().await?);
-            assert!(get_all_log_links(&page).is_empty());
-
-            let log = page.select("pre").unwrap().next().unwrap().text_contents();
-
-            assert!(log.contains("A build log"));
-
-            Ok(())
-        });
-    }
-
-    #[test]
     fn s3_build_logs() {
         async_wrapper(|env| async move {
             env.fake_release()
@@ -487,47 +407,6 @@ mod tests {
         });
     }
 
-    #[test]
-    fn both_build_logs() {
-        async_wrapper(|env| async move {
-            env.fake_release()
-                .await
-                .name("foo")
-                .version("0.1.0")
-                .builds(vec![
-                    FakeBuild::default()
-                        .s3_build_log("A build log", true)
-                        .db_build_log("Another build log"),
-                ])
-                .create()
-                .await?;
-
-            let web = env.web_app().await;
-
-            let page = kuchikiki::parse_html().one(
-                web.assert_success("/crate/foo/0.1.0/builds")
-                    .await?
-                    .text()
-                    .await?,
-            );
-
-            let node = page.select("ul > li a.release").unwrap().next().unwrap();
-            let url = {
-                let attrs = node.attributes.borrow();
-                attrs.get("href").unwrap().to_owned()
-            };
-
-            let page = kuchikiki::parse_html().one(web.get(&url).await?.text().await?);
-
-            let log = page.select("pre").unwrap().next().unwrap().text_contents();
-
-            // Relatively arbitrarily the DB is prioritised
-            assert!(log.contains("Another build log"));
-
-            Ok(())
-        });
-    }
-
     #[test_case("42")]
     #[test_case("nan")]
     fn non_existing_build(build_id: &str) {
@@ -585,11 +464,7 @@ mod tests {
             .await
             .name("foo")
             .version(V0_1)
-            .builds(vec![
-                FakeBuild::default()
-                    .legacy_build_logs(true)
-                    .s3_build_log("A build log", true),
-            ])
+            .builds(vec![FakeBuild::default().s3_build_log("A build log", true)])
             .create()
             .await?;
 

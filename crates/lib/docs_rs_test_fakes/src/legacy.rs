@@ -92,17 +92,13 @@ pub struct FakeRelease<'a> {
 }
 
 pub struct FakeBuild {
-    s3_build_log: Option<(String, bool)>,
+    s3_build_log: (String, bool),
     other_build_logs: HashMap<String, (String, bool)>,
-    db_build_log: Option<String>,
     /// `None` simulates a build row without rustc version / nightly date.
     rustc_version: Option<RustcVersion>,
     docsrs_version: String,
     build_status: BuildStatus,
     memory_peak: Option<ByteSize>,
-    /// new build logs: we have a record in the `builds_logs` table for each log, including a status
-    /// old build logs: people have to run `s3 ls` with prefix to know which build logs exist
-    legacy_build_logs: bool,
     documentation_file_count: Option<u64>,
 }
 
@@ -601,7 +597,7 @@ impl FakeBuild {
 
     pub fn s3_build_log(self, build_log: impl Into<String>, successful: bool) -> Self {
         Self {
-            s3_build_log: Some((build_log.into(), successful)),
+            s3_build_log: (build_log.into(), successful),
             ..self
         }
     }
@@ -615,20 +611,6 @@ impl FakeBuild {
         self.other_build_logs
             .insert(target.into(), (build_log.into(), successful));
         self
-    }
-
-    pub fn db_build_log(self, build_log: impl Into<String>) -> Self {
-        Self {
-            db_build_log: Some(build_log.into()),
-            ..self
-        }
-    }
-
-    pub fn no_s3_build_log(self) -> Self {
-        Self {
-            s3_build_log: None,
-            ..self
-        }
     }
 
     pub fn successful(self, successful: bool) -> Self {
@@ -656,13 +638,6 @@ impl FakeBuild {
     pub fn documentation_file_count(self, documentation_file_count: Option<u64>) -> Self {
         Self {
             documentation_file_count,
-            ..self
-        }
-    }
-
-    pub fn legacy_build_logs(self, legacy_build_logs: bool) -> Self {
-        Self {
-            legacy_build_logs,
             ..self
         }
     }
@@ -704,29 +679,18 @@ impl FakeBuild {
             .await?;
         }
 
-        if let Some(db_build_log) = self.db_build_log.as_deref() {
-            sqlx::query!(
-                "UPDATE builds SET output = $2 WHERE id = $1",
-                build_id.0,
-                db_build_log
-            )
-            .execute(&mut *conn)
-            .await?;
-        }
-
         let prefix = format!("build-logs/{build_id}/");
 
         let mut log_filenames = Vec::new();
 
-        if let Some((s3_build_log, successful)) = &self.s3_build_log {
-            log_filenames.push((format!("{default_target}.txt"), *successful));
-            storage
-                .store_one(
-                    format!("{prefix}{default_target}.txt"),
-                    s3_build_log.clone(),
-                )
-                .await?;
-        }
+        let (s3_build_log, successful) = &self.s3_build_log;
+        log_filenames.push((format!("{default_target}.txt"), *successful));
+        storage
+            .store_one(
+                format!("{prefix}{default_target}.txt"),
+                s3_build_log.clone(),
+            )
+            .await?;
 
         for (target, (log, successful)) in &self.other_build_logs {
             if target == default_target {
@@ -738,9 +702,7 @@ impl FakeBuild {
                 .await?;
         }
 
-        if !self.legacy_build_logs && !log_filenames.is_empty() {
-            add_build_logs(&mut *conn, build_id, log_filenames).await?;
-        }
+        add_build_logs(&mut *conn, build_id, log_filenames).await?;
 
         Ok(())
     }
@@ -750,14 +712,12 @@ impl Default for FakeBuild {
     /// create a default fake _finished_ build
     fn default() -> Self {
         Self {
-            s3_build_log: Some(("It works!".into(), true)),
-            db_build_log: None,
+            s3_build_log: ("It works!".into(), true),
             other_build_logs: HashMap::new(),
             rustc_version: Some(default_rustc_version()),
             docsrs_version: "docs.rs 1.0.0 (000000000 1970-01-01)".into(),
             build_status: BuildStatus::Success,
             memory_peak: Some(23u64.into()),
-            legacy_build_logs: false,
             documentation_file_count: Some(33),
         }
     }

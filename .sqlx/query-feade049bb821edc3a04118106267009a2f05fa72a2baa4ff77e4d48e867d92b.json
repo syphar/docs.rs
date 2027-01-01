@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT\n             builds.rustc_version as \"rustc_version: RustcVersion\",\n             builds.docsrs_version,\n             builds.build_status as \"build_status: BuildStatus\",\n             COALESCE(builds.build_finished, builds.build_started) as build_time,\n             builds.output,\n             builds.errors,\n             builds.error_kind,\n             releases.default_target,\n             (\n                 SELECT array_agg(row(bl.log_filename, bl.success))\n                 FROM (\n                     SELECT log_filename, success\n                     FROM builds_logs\n                     WHERE builds_logs.build_id = builds.id\n                     ORDER BY log_filename\n                 ) bl\n             ) AS \"logs: Vec<(String, Option<bool>)>\"\n         FROM builds\n         INNER JOIN releases ON releases.id = builds.rid\n         INNER JOIN crates ON releases.crate_id = crates.id\n         WHERE builds.id = $1 AND crates.name = $2 AND releases.version = $3",
+  "query": "SELECT\n             builds.rustc_version as \"rustc_version: RustcVersion\",\n             builds.docsrs_version,\n             builds.build_status as \"build_status: BuildStatus\",\n             COALESCE(builds.build_finished, builds.build_started) as build_time,\n             builds.errors,\n             builds.error_kind,\n             releases.default_target,\n             (\n                 SELECT array_agg(row(bl.log_filename, bl.success))\n                 FROM (\n                     SELECT log_filename, success\n                     FROM builds_logs\n                     WHERE builds_logs.build_id = builds.id\n                     ORDER BY log_filename\n                 ) bl\n             ) AS \"logs: Vec<(String, Option<bool>)>\"\n         FROM builds\n         INNER JOIN releases ON releases.id = builds.rid\n         INNER JOIN crates ON releases.crate_id = crates.id\n         WHERE builds.id = $1 AND crates.name = $2 AND releases.version = $3",
   "describe": {
     "columns": [
       {
@@ -56,17 +56,6 @@
       },
       {
         "ordinal": 4,
-        "name": "output",
-        "type_info": "Text",
-        "origin": {
-          "Table": {
-            "table": "builds",
-            "name": "output"
-          }
-        }
-      },
-      {
-        "ordinal": 5,
         "name": "errors",
         "type_info": "Text",
         "origin": {
@@ -77,7 +66,7 @@
         }
       },
       {
-        "ordinal": 6,
+        "ordinal": 5,
         "name": "error_kind",
         "type_info": "Text",
         "origin": {
@@ -88,7 +77,7 @@
         }
       },
       {
-        "ordinal": 7,
+        "ordinal": 6,
         "name": "default_target",
         "type_info": "Varchar",
         "origin": {
@@ -99,7 +88,7 @@
         }
       },
       {
-        "ordinal": 8,
+        "ordinal": 7,
         "name": "logs: Vec<(String, Option<bool>)>",
         "type_info": "RecordArray",
         "origin": "Expression"
@@ -120,9 +109,8 @@
       true,
       true,
       true,
-      true,
       null
     ]
   },
-  "hash": "fa5c9f2c1792ae2ae32e76954edda2e6b02ec8d8d0e7263f8546050bfb9c772e"
+  "hash": "feade049bb821edc3a04118106267009a2f05fa72a2baa4ff77e4d48e867d92b"
 }

@@ -253,7 +253,7 @@ mod tests {
     };
     use kuchikiki::traits::TendrilSink;
     use reqwest::StatusCode;
-    use test_case::{test_case, test_matrix};
+    use test_case::test_matrix;
     use tower::ServiceExt;
 
     #[test]
@@ -733,41 +733,6 @@ mod tests {
             assert_eq!(resp.status(), StatusCode::NOT_FOUND);
             Ok(())
         });
-    }
-
-    #[tokio::test(flavor = "multi_thread")]
-    #[test_case(BuildStatus::Success)]
-    #[test_case(BuildStatus::Failure)]
-    #[test_case(BuildStatus::InProgress)]
-    async fn get_builds_legacy_logs_just_passes_build_status(
-        build_status: BuildStatus,
-    ) -> Result<()> {
-        let env = TestEnvironment::new().await?;
-        env.fake_release()
-            .await
-            .name(FOO)
-            .version(V0_1)
-            .builds(vec![
-                FakeBuild::default()
-                    .build_status(build_status)
-                    .legacy_build_logs(true),
-            ])
-            .create()
-            .await?;
-
-        let mut conn = env.async_conn().await?;
-
-        assert_eq!(
-            get_builds(&mut conn, &FOO, &V0_1)
-                .await?
-                .into_iter()
-                .map(|b| b.build_status)
-                .next()
-                .unwrap(),
-            build_status,
-        );
-
-        Ok(())
     }
 
     #[tokio::test(flavor = "multi_thread")]
