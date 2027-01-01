@@ -752,7 +752,7 @@ mod tests {
             .builds(vec![
                 FakeBuild::default()
                     .build_status(build_status)
-                    .s3_build_log("some log", build_log_success),
+                    .build_log("some log", build_log_success),
             ])
             .create()
             .await?;
@@ -782,7 +782,7 @@ mod tests {
             .builds(vec![
                 FakeBuild::default()
                     .build_status(BuildStatus::Success)
-                    .s3_build_log("some log", true)
+                    .build_log("some log", true)
                     .build_log_for_other_target("other-target", "other log", true),
             ])
             .create()
@@ -813,7 +813,7 @@ mod tests {
             .builds(vec![
                 FakeBuild::default()
                     .build_status(BuildStatus::Success)
-                    .s3_build_log("some log", true)
+                    .build_log("some log", true)
                     .build_log_for_other_target("other-target", "other log", false),
             ])
             .create()

@@ -289,13 +289,13 @@ mod tests {
     }
 
     #[test]
-    fn s3_build_logs() {
+    fn build_logs() {
         async_wrapper(|env| async move {
             env.fake_release()
                 .await
                 .name("foo")
                 .version("0.1.0")
-                .builds(vec![FakeBuild::default().s3_build_log("A build log", true)])
+                .builds(vec![FakeBuild::default().build_log("A build log", true)])
                 .create()
                 .await?;
 
@@ -341,7 +341,7 @@ mod tests {
     }
 
     #[test]
-    fn s3_build_logs_multiple_targets() {
+    fn build_logs_multiple_targets() {
         async_wrapper(|env| async move {
             env.fake_release()
                 .await
@@ -349,7 +349,7 @@ mod tests {
                 .version("0.1.0")
                 .builds(vec![
                     FakeBuild::default()
-                        .s3_build_log("A build log", true)
+                        .build_log("A build log", true)
                         .build_log_for_other_target("other_target", "other target build log", true),
                 ])
                 .create()
@@ -464,7 +464,7 @@ mod tests {
             .await
             .name("foo")
             .version(V0_1)
-            .builds(vec![FakeBuild::default().s3_build_log("A build log", true)])
+            .builds(vec![FakeBuild::default().build_log("A build log", true)])
             .create()
             .await?;
 

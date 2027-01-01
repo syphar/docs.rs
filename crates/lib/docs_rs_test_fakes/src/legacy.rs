@@ -92,7 +92,7 @@ pub struct FakeRelease<'a> {
 }
 
 pub struct FakeBuild {
-    s3_build_log: (String, bool),
+    build_log: (String, bool),
     other_build_logs: HashMap<String, (String, bool)>,
     /// `None` simulates a build row without rustc version / nightly date.
     rustc_version: Option<RustcVersion>,
@@ -595,9 +595,9 @@ impl FakeBuild {
         }
     }
 
-    pub fn s3_build_log(self, build_log: impl Into<String>, successful: bool) -> Self {
+    pub fn build_log(self, build_log: impl Into<String>, successful: bool) -> Self {
         Self {
-            s3_build_log: (build_log.into(), successful),
+            build_log: (build_log.into(), successful),
             ..self
         }
     }
@@ -683,18 +683,15 @@ impl FakeBuild {
 
         let mut log_filenames = Vec::new();
 
-        let (s3_build_log, successful) = &self.s3_build_log;
+        let (build_log, successful) = &self.build_log;
         log_filenames.push((format!("{default_target}.txt"), *successful));
         storage
-            .store_one(
-                format!("{prefix}{default_target}.txt"),
-                s3_build_log.clone(),
-            )
+            .store_one(format!("{prefix}{default_target}.txt"), build_log.clone())
             .await?;
 
         for (target, (log, successful)) in &self.other_build_logs {
             if target == default_target {
-                bail!("build log for default target has to be set via `s3_build_log`");
+                bail!("build log for default target has to be set via `build_log`");
             }
             log_filenames.push((format!("{target}.txt"), *successful));
             storage
@@ -712,7 +709,7 @@ impl Default for FakeBuild {
     /// create a default fake _finished_ build
     fn default() -> Self {
         Self {
-            s3_build_log: ("It works!".into(), true),
+            build_log: ("It works!".into(), true),
             other_build_logs: HashMap::new(),
             rustc_version: Some(default_rustc_version()),
             docsrs_version: "docs.rs 1.0.0 (000000000 1970-01-01)".into(),
