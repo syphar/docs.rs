@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE builds_logs SET success = NULL WHERE build_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "4fb46eefa2a64f89010cd21a3d3f9f72fe7c89fad105e1dc4a84183ea910f5e1"
+}

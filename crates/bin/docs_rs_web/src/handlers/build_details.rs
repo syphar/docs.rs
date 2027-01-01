@@ -129,7 +129,11 @@ pub(crate) async fn build_details_handler(
     let all_log_filenames = row.logs.unwrap_or_default();
 
     let current_filename = if let Some(filename) = build_params.filename {
-        // if we have a given filename in the URL, we use that one.
+        // if we have a given filename in the URL, we use that one,
+        // as long as it is one of the build's logs.
+        if !all_log_filenames.iter().any(|(name, _)| *name == filename) {
+            return Err(AxumNope::BuildNotFound);
+        }
         Some(filename)
     } else if let Some(default_target) = row.default_target {
         // without a filename in the URL, we try to show the build log
@@ -471,9 +475,8 @@ mod tests {
         let mut conn = env.async_conn().await?;
         let build_id = build_ids_for_release(&mut conn, rid).await[0];
         sqlx::query!(
-            "INSERT INTO builds_logs(build_id, log_filename, success) VALUES ($1, $2, NULL)",
+            "UPDATE builds_logs SET success = NULL WHERE build_id = $1",
             build_id.0,
-            "x86_64-unknown-linux-gnu.txt",
         )
         .execute(&mut *conn)
         .await?;
@@ -496,6 +499,30 @@ mod tests {
                 .text_contents()
                 .contains("A build log")
         );
+
+        Ok(())
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn unknown_log_filename_is_not_found() -> anyhow::Result<()> {
+        let env = TestEnvironment::new().await?;
+        let rid = env
+            .fake_release()
+            .await
+            .name("foo")
+            .version(V0_1)
+            .create()
+            .await?;
+
+        let mut conn = env.async_conn().await?;
+        let build_id = build_ids_for_release(&mut conn, rid).await[0];
+
+        let res = env
+            .web_app()
+            .await
+            .get(&format!("/crate/foo/0.1.0/builds/{build_id}/missing.txt"))
+            .await?;
+        assert_eq!(res.status(), 404);
 
         Ok(())
     }
